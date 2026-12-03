@@ -9,6 +9,7 @@ from lora_lab.analyze.stats import (
     image_utility,
     is_fail,
     is_pass,
+    paired_difference,
     pareto_front,
     percentile,
     rank_stability,
@@ -112,6 +113,25 @@ def test_analyse_all_orders_by_lcb() -> None:
     results = analyse_all(strong + weak, bootstrap=200)
     assert [r.lora_id for r in results] == ["strong", "weak"]
     assert results[0].lcb > results[1].lcb
+
+
+def test_rank_cohorts_and_pair_only_shared_axes() -> None:
+    a = Sample("a", "person", "portrait", 1, identity=1.0, quality=0.3)
+    b = Sample("b", "person", "portrait", 1, quality=0.7)
+    reference = Sample("a", "person", "portrait", 1, quality=1.0, profile="reference")
+    no_trigger = Sample("a", "person", "portrait", 1, quality=1.0, condition="no_trigger")
+    rows = analyse_all([a, b, reference, no_trigger], bootstrap=20)
+    assert [(r.lora_id, r.profile, r.condition) for r in rows] == [
+        ("b", "fast", "lora"), ("a", "fast", "lora"),
+        ("a", "fast", "no_trigger"), ("a", "reference", "lora"),
+    ]
+    assert [r.mean for r in rows] == pytest.approx([0.7, 0.3, 1.0, 1.0])
+    difference = paired_difference([a, reference, no_trigger], [b], n=20)
+    assert difference["pairs"] == 1
+    assert difference["axis_pairs"] == {"identity": 0, "adherence": 0, "quality": 1}
+    assert difference["mean_diff"] == pytest.approx(-0.4)
+    assert difference["verdict"] == "none"  # one seed cannot establish a winner
+    assert paired_difference([reference, no_trigger], [b], n=20) is None
 
 
 def test_pareto_front() -> None:

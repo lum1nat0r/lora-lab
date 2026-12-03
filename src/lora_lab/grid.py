@@ -30,8 +30,9 @@ class Job:
         strength = f"{self.strength:g}"
         if self.is_baseline:
             return f"{self.profile}/{self.subject}/_base/s{strength}/{self.scenario}/{self.seed}"
+        profile_dir = self.profile if self.condition == "lora" else f"{self.profile}/{self.condition}"
         return (
-            f"{self.profile}/{self.subject}/{self.lora_id}/ep{self.epoch}"
+            f"{profile_dir}/{self.subject}/{self.lora_id}/ep{self.epoch}"
             f"/s{strength}/{self.scenario}/{self.seed}"
         )
 

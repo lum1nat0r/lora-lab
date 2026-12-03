@@ -65,13 +65,15 @@ def test_dashboard_and_report_render(root: Path, tmp_path: Path) -> None:
     assert len(api["results"]) == 2
     assert len(api["results"][0]["images"]) == 2
     assert api["results"][0]["axes"]["quality"] is not None
+    assert api["results"][0]["axis_coverage"] == {"identity": 0, "adherence": 0, "quality": 2}
+    assert api["results"][0]["ranking_axes"] == ["quality"]
     assert len(api["compare"]) == 2
 
     # Delete a single LoRA operating point and verify files + DB records are gone
     res = client.post(
         "/report/delete-lora",
-        data={"lora_id": "lora_a", "subject": "subject_a", "epoch": "20",
-              "strength": "1.0", "all_runs": "1"},
+        data={"lora_id": "lora_a", "subject": "subject_a", "epoch": "20", "profile": "fast",
+              "condition": "lora", "strength": "1.0", "all_runs": "1"},
         follow_redirects=False,
     )
     assert res.status_code == 303
@@ -106,7 +108,8 @@ def test_report_deletion_requires_exact_scope(root: Path, tmp_path: Path) -> Non
             store.add_image(job_id, 0, "frame.png", "", "output", relative, None, 1, 1, 3)
             store.set_status(job_id, "done")
     client = TestClient(create_app(project))
-    form = {"lora_id": "subject_a:base", "subject": "subject_a", "epoch": "0", "strength": "0"}
+    form = {"lora_id": "subject_a:base", "subject": "subject_a", "epoch": "0", "strength": "0",
+            "profile": "fast", "condition": "base_only"}
     for scope in ({"run": "missing"}, {}, {"run": "smoke", "all_runs": "1"}):
         for target, data in (("lora", form | scope), ("run", scope)):
             res = client.post(f"/report/delete-{target}", data=data, follow_redirects=False)

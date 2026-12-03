@@ -677,6 +677,7 @@ def _compare(project: ProjectConfig, args: argparse.Namespace) -> int:
         f"  · {result['pairs']} paired cells in {result['scenarios']} scenarios"
     )
     print(f"cells won/lost/tied by A: {result['wins']}/{result['losses']}/{result['ties']}")
+    print("shared axes: " + ", ".join(f"{axis} {n}" for axis, n in result["axis_pairs"].items()))
     for name, diff in sorted(result["per_scenario"].items(), key=lambda item: item[1]):
         print(f"  {name:<24} {diff:+.3f}")
     print(verdict)

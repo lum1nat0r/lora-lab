@@ -149,10 +149,10 @@ llama.cpp, Ollama, LM Studio) or from a JSON file (`--verdicts`) for offline or
 human review rounds. Refusals and malformed answers are counted per run, not
 raised.
 
-Ranking renormalises over the axes that exist, averages per scenario first (so a
-heavily sampled scenario cannot dominate), and ranks by a two-level cluster
-bootstrap lower bound. `report` also prints seed stability and each LoRA's two
-weakest scenarios.
+The report ranks separately by subject, render profile and condition. Within
+one group it uses the same axes for every scored image, lists coverage per
+candidate in the dashboard, and weights scenarios equally. It ranks by a
+two-level cluster bootstrap lower bound.
 
 ### Trusting the judge
 
@@ -164,14 +164,14 @@ one request per image.
 
 ### Acceptance and comparing training runs
 
-**Blind-A/B** shows two images of the same subject, scenario and seed from
-the top 6 of the automated ranking, without labels. Votes are fitted with
-Bradley-Terry (ties count half) and a bootstrap interval.
+**Blind-A/B** shows two images of the same subject, profile, condition, scenario
+and seed, without labels. It takes up to six finalists per ranking group. Votes
+are fitted with Bradley-Terry (ties count half) and a bootstrap interval.
 
-`compare` (or the paired section of the report) subtracts B from A cell by
-cell over the scenario/seed cells both have rendered. Because every LoRA gets
-the same seeds, a new training run rendered with the same grid compares
-paired against the old one.
+`compare` subtracts B from A over shared scenario/seed cells in the same
+subject, profile and condition, using only the axes measured on both sides of
+each cell. Copy the full operating point from the report; a short selector
+such as `lora@ep20@s1` still works when it is unambiguous.
 
 ## Trainer metadata
 

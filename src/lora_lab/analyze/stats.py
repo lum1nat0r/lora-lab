@@ -58,6 +58,8 @@ class Sample:
     embedding: tuple[float, ...] | None = None
     defect_index: float | None = None
     defects: tuple[str, ...] = ()
+    profile: str = "fast"
+    condition: str = "lora"
 
 
 @dataclass
@@ -76,6 +78,37 @@ class LoraResult:
     fail_rate: float
     scenarios: int
     per_scenario: dict[str, float] = field(default_factory=dict)
+    profile: str = "fast"
+    condition: str = "lora"
+
+
+def cohort(sample: Sample | LoraResult) -> tuple[str, str, str]:
+    return sample.subject, sample.profile, sample.condition
+
+
+def op_of(lora_id: str, subject: str, epoch: int, strength: float, profile: str, condition: str) -> str:
+    return f"{lora_id or f'{subject}:base'}@ep{epoch}@s{float(strength):g}@{subject}/{profile}/{condition}"
+
+
+def operating_point(sample: Sample | LoraResult) -> str:
+    return op_of(sample.lora_id, sample.subject, sample.epoch, sample.strength,
+                 sample.profile, sample.condition)
+
+
+def ranking_weights(
+    samples: Iterable[Sample], weights: dict[str, float] | None = None
+) -> dict[tuple[str, str, str], dict[str, float]]:
+    """Use one axis set for every scored image in an experiment cohort."""
+    base = DEFAULT_WEIGHTS if weights is None else weights
+    common: dict[tuple[str, str, str], dict[str, float]] = {}
+    for sample in samples:
+        available = {axis: weight for axis, weight in base.items()
+                     if weight > 0 and getattr(sample, axis) is not None}
+        if available:
+            key = cohort(sample)
+            common[key] = {axis: weight for axis, weight in common.get(key, base).items()
+                           if axis in available}
+    return common
 
 
 def mean(values: Iterable[float]) -> float:
@@ -115,7 +148,7 @@ def weighted(values: dict[str, float], weights: dict[str, float]) -> float | Non
 def image_utility(sample: Sample, weights: dict[str, float] | None = None) -> float | None:
     return weighted(
         {"identity": sample.identity, "adherence": sample.adherence, "quality": sample.quality},
-        weights or DEFAULT_WEIGHTS,
+        DEFAULT_WEIGHTS if weights is None else weights,
     )
 
 
@@ -153,24 +186,28 @@ def is_fail(sample: Sample, thresholds: dict[str, float] | None = None) -> bool:
     return sample.identity is not None and sample.identity < thresholds["fail_identity"]
 
 
-def cells(samples: Iterable[Sample]) -> dict[tuple[str, int], list[float]]:
+def cells(
+    samples: Iterable[Sample], weights: dict[str, float] | None = None
+) -> dict[tuple[str, int], list[float]]:
     out: dict[tuple[str, int], list[float]] = {}
     for sample in samples:
-        utility = image_utility(sample)
+        utility = image_utility(sample, weights)
         if utility is None:
             continue
         out.setdefault((sample.scenario, sample.seed), []).append(utility)
     return out
 
 
-def scenario_scores(samples: Iterable[Sample]) -> dict[str, float]:
+def scenario_scores(
+    samples: Iterable[Sample], weights: dict[str, float] | None = None
+) -> dict[str, float]:
     per: dict[str, list[float]] = {}
-    for (scenario, _seed), values in cells(samples).items():
+    for (scenario, _seed), values in cells(samples, weights).items():
         per.setdefault(scenario, []).append(mean(values))
     return {scenario: mean(values) for scenario, values in per.items()}
 
 
-def stability(samples: Iterable[Sample]) -> float | None:
+def stability(samples: Iterable[Sample], weights: dict[str, float] | None = None) -> float | None:
     """Seed-to-seed consistency, averaged over scenarios.
 
     The spread is taken across seed means inside a scenario: a LoRA that only
@@ -178,7 +215,7 @@ def stability(samples: Iterable[Sample]) -> float | None:
     """
 
     per_scenario: dict[str, list[float]] = {}
-    for (scenario, _seed), values in cells(samples).items():
+    for (scenario, _seed), values in cells(samples, weights).items():
         per_scenario.setdefault(scenario, []).append(mean(values))
 
     spreads = []
@@ -196,13 +233,14 @@ def stability(samples: Iterable[Sample]) -> float | None:
 def cluster_bootstrap_interval(
     samples: list[Sample],
     *,
+    weights: dict[str, float] | None = None,
     n: int = 2000,
     seed: int = 7,
     alpha: float = 0.05,
 ) -> tuple[float, float]:
     """Two-level bootstrap: scenarios first, then seeds inside each scenario."""
 
-    cell_map = cells(samples)
+    cell_map = cells(samples, weights)
     if not cell_map:
         return (0.0, 0.0)
 
@@ -216,18 +254,16 @@ def _two_level_bootstrap(
     by_scenario: dict[str, list[list[float]]], *, n: int, seed: int, alpha: float
 ) -> tuple[float, float]:
     scenario_names = sorted(by_scenario)
-    if len(scenario_names) < 2:
-        flat = [mean(v) for group in by_scenario.values() for v in group]
-        return (percentile(flat, alpha / 2), percentile(flat, 1 - alpha / 2))
-
+    seed_means = {name: [mean(values) for values in group]
+                  for name, group in by_scenario.items()}
     rng = random.Random(seed)
     draws: list[float] = []
     for _ in range(n):
         chosen = [rng.choice(scenario_names) for _ in scenario_names]
         per_draw = []
         for name in chosen:
-            group = by_scenario[name]
-            per_draw.append(mean(rng.choice(group)))
+            group = seed_means[name]
+            per_draw.append(mean(rng.choices(group, k=len(group))))
         draws.append(mean(per_draw))
 
     return (percentile(draws, alpha / 2), percentile(draws, 1 - alpha / 2))
@@ -249,27 +285,39 @@ def paired_difference(
     The interval comes from the same two-level bootstrap as the ranking.
     """
 
-    def cell_means(samples: list[Sample]) -> dict[tuple[str, int], float]:
-        out: dict[tuple[str, int], list[float]] = {}
+    base = DEFAULT_WEIGHTS if weights is None else weights
+
+    def cell_means(samples: list[Sample]) -> dict[tuple, dict[str, float]]:
+        out: dict[tuple, dict[str, list[float]]] = {}
         for sample in samples:
-            utility = image_utility(sample, weights)
-            if utility is not None:
-                out.setdefault((sample.scenario, sample.seed), []).append(utility)
-        return {key: mean(values) for key, values in out.items()}
+            cell = out.setdefault((*cohort(sample), sample.scenario, sample.seed), {})
+            for axis, weight in base.items():
+                value = getattr(sample, axis)
+                if weight > 0 and value is not None:
+                    cell.setdefault(axis, []).append(value)
+        return {key: {axis: mean(values) for axis, values in cell.items()}
+                for key, cell in out.items()}
 
     left, right = cell_means(a), cell_means(b)
-    common = sorted(set(left) & set(right))
-    if not common:
-        return None
-
     by_scenario: dict[str, list[list[float]]] = {}
-    for key in common:
-        by_scenario.setdefault(key[0], []).append([left[key] - right[key]])
+    axis_pairs = dict.fromkeys(base, 0)
+    diffs = []
+    for key in sorted(left.keys() & right.keys()):
+        shared = {axis: base[axis] for axis in left[key] if axis in right[key]}
+        if not shared:
+            continue
+        diff = weighted(left[key], shared) - weighted(right[key], shared)
+        diffs.append(diff)
+        by_scenario.setdefault(key[-2], []).append([diff])
+        for axis in shared:
+            axis_pairs[axis] += 1
+    if not diffs:
+        return None
     per_scenario = {name: mean(v[0] for v in group) for name, group in by_scenario.items()}
     low, high = _two_level_bootstrap(by_scenario, n=n, seed=seed, alpha=alpha)
-    diffs = [left[key] - right[key] for key in common]
     return {
-        "pairs": len(common),
+        "pairs": len(diffs),
+        "axis_pairs": axis_pairs,
         "scenarios": len(per_scenario),
         "mean_diff": mean(per_scenario.values()),
         "lcb": low,
@@ -278,7 +326,8 @@ def paired_difference(
         "losses": sum(1 for d in diffs if d < -1e-9),
         "ties": sum(1 for d in diffs if abs(d) <= 1e-9),
         "per_scenario": per_scenario,
-        "verdict": "a" if low > 0 else ("b" if high < 0 else "none"),
+        "verdict": ("a" if low > 0 else "b" if high < 0 else "none")
+        if len(diffs) > 1 else "none",
     }
 
 
@@ -294,11 +343,11 @@ def analyse_lora(
     if not usable:
         return None
 
-    per_scenario = scenario_scores(usable)
+    per_scenario = scenario_scores(usable, weights)
     ordered = sorted(per_scenario.values())
     overall = mean(ordered)
     robustness = percentile(ordered, 0.20)
-    low, high = cluster_bootstrap_interval(usable, n=bootstrap, seed=seed)
+    low, high = cluster_bootstrap_interval(usable, weights=weights, n=bootstrap, seed=seed)
 
     first = usable[0]
     return LoraResult(
@@ -311,11 +360,13 @@ def analyse_lora(
         lcb=low,
         ucb=high,
         robustness=robustness,
-        stability=stability(usable),
+        stability=stability(usable, weights),
         yield_rate=mean(1.0 if is_pass(s, thresholds) else 0.0 for s in usable),
         fail_rate=mean(1.0 if is_fail(s, thresholds) else 0.0 for s in usable),
         scenarios=len(per_scenario),
         per_scenario=per_scenario,
+        profile=first.profile,
+        condition=first.condition,
     )
 
 
@@ -327,9 +378,10 @@ def analyse_all(
     bootstrap: int = 2000,
     seed: int = 7,
 ) -> list[LoraResult]:
-    grouped: dict[tuple[str, int, float], list[Sample]] = {}
+    common_weights = ranking_weights(samples, weights)
+    grouped: dict[str, list[Sample]] = {}
     for sample in samples:
-        key = (sample.lora_id, sample.epoch, sample.strength)
+        key = operating_point(sample)
         grouped.setdefault(key, []).append(sample)
 
     results = []
@@ -337,14 +389,14 @@ def analyse_all(
         group = grouped[key]
         result = analyse_lora(
             group,
-            weights=weights,
+            weights=common_weights.get(cohort(group[0]), {}),
             thresholds=thresholds,
             bootstrap=bootstrap,
             seed=seed + index,
         )
         if result is not None:
             results.append(result)
-    results.sort(key=lambda r: (-r.lcb, -r.mean))
+    results.sort(key=lambda r: (cohort(r), -r.lcb, -r.mean))
     return results
 
 

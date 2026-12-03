@@ -397,8 +397,15 @@ class Store:
         epoch: int | None = None,
         strength: float | None = None,
         job_ids: Iterable[int] | None = None,
+        image_ids: tuple[int, int] | None = None,
+        subject: str | None = None,
+        profile: str | None = None,
+        condition: str | None = None,
     ) -> list[sqlite3.Row]:
         clauses, params = [], []
+        if image_ids is not None:
+            clauses.append("images.id IN (?, ?)")
+            params.extend(image_ids)
         if job_ids is not None:
             ids = list(job_ids)
             if not ids:
@@ -410,6 +417,9 @@ class Store:
             ("jobs.lora_id", lora_id),
             ("jobs.epoch", epoch),
             ("jobs.strength", strength),
+            ("jobs.subject", subject),
+            ("jobs.profile", profile),
+            ("jobs.condition", condition),
         ):
             if value is not None:
                 clauses.append(f"{column} = ?")
@@ -417,7 +427,7 @@ class Store:
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
         query = (
             "SELECT images.*, jobs.subject, jobs.lora_id, jobs.epoch, jobs.strength,"
-            " jobs.scenario, jobs.seed, jobs.condition FROM images"
+            " jobs.scenario, jobs.seed, jobs.condition, jobs.profile, jobs.run_id FROM images"
             f" JOIN jobs ON jobs.id = images.job_id{where} ORDER BY images.id"
         )
         return list(self.conn.execute(query, params))
@@ -427,7 +437,7 @@ class Store:
         params: tuple[Any, ...] = (run_id,) if run_id is not None else ()
         query = f"""
             SELECT i.id, i.path, j.subject, j.lora_id, j.epoch, j.strength, j.scenario, j.seed,
-                   j.condition,
+                   j.condition, j.profile,
                    MAX(CASE WHEN s.axis = 'identity' THEN s.value END)     AS identity,
                    MAX(CASE WHEN s.axis = 'adherence' THEN s.value END)    AS adherence,
                    MAX(CASE WHEN s.axis = 'quality' THEN s.value END)      AS quality,
@@ -506,17 +516,20 @@ class Store:
     def comparisons(self, run_id: int | None = None) -> list[sqlite3.Row]:
         """Votes with the operating point of both sides."""
 
-        where = "WHERE lj.run_id = ?" if run_id is not None else ""
-        params: tuple[Any, ...] = (run_id,) if run_id is not None else ()
+        where = "AND lj.run_id = ? AND rj.run_id = ?" if run_id is not None else ""
+        params: tuple[Any, ...] = (run_id, run_id) if run_id is not None else ()
         return list(
             self.conn.execute(
                 "SELECT c.winner,"
                 " lj.lora_id AS left_lora, lj.epoch AS left_epoch, lj.strength AS left_strength,"
                 " rj.lora_id AS right_lora, rj.epoch AS right_epoch,"
-                " rj.strength AS right_strength, lj.subject AS subject"
+                " rj.strength AS right_strength, lj.subject, lj.profile, lj.condition"
                 " FROM comparisons c"
                 " JOIN images li ON li.id = c.left_id JOIN jobs lj ON lj.id = li.job_id"
                 " JOIN images ri ON ri.id = c.right_id JOIN jobs rj ON rj.id = ri.job_id"
+                " WHERE lj.subject = rj.subject AND lj.scenario = rj.scenario"
+                " AND lj.seed = rj.seed AND lj.profile = rj.profile AND lj.condition = rj.condition"
+                " AND li.path != ri.path"
                 f" {where} ORDER BY c.id",
                 params,
             )
@@ -611,6 +624,8 @@ class Store:
         subject: str,
         epoch: int | None = None,
         strength: float | None = None,
+        profile: str | None = None,
+        condition: str | None = None,
         run_id: int | None = None,
         all_runs: bool = False,
     ) -> dict[str, int]:
@@ -624,6 +639,12 @@ class Store:
         if strength is not None:
             clauses.append("jobs.strength = ?")
             params.append(strength)
+        if profile is not None:
+            clauses.append("jobs.profile = ?")
+            params.append(profile)
+        if condition is not None:
+            clauses.append("jobs.condition = ?")
+            params.append(condition)
         if run_id is not None:
             clauses.append("jobs.run_id = ?")
             params.append(run_id)

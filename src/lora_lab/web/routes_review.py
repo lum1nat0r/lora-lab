@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
+from itertools import groupby
 from pathlib import Path
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from ..analyze.agreement import DEFECT_PREFIX, MIN_LABELS, REJECT_KAPPA, TRUST_KAPPA, calibration
-from ..analyze.report import samples_from_store
-from ..analyze.stats import analyse_all
-from ..analyze.tournament import op_of, pick_pair, standings
+from ..analyze.report import gate_by_calibration, samples_from_store
+from ..analyze.stats import analyse_all, cohort, op_of, operating_point
+from ..analyze.tournament import pick_pair, render_cell, row_op, standings
 from ..db import Store
 from ..scorers.defects import DEFECT_QUESTIONS, PROMPT_DEFECT_QUESTIONS
 
@@ -33,7 +34,9 @@ def _run_id(store: Store, name: str | None) -> int | None:
     if not name:
         return None
     row = store.run_by_name(name)
-    return int(row["id"]) if row else None
+    if row is None:
+        raise HTTPException(404, f"Run '{name}' nicht gefunden")
+    return int(row["id"])
 
 
 def _back(url: str, run: str | None, **params: str) -> RedirectResponse:
@@ -42,15 +45,15 @@ def _back(url: str, run: str | None, **params: str) -> RedirectResponse:
     return RedirectResponse(url + ("?" + urlencode(params) if params else ""), status_code=303)
 
 
-def _votes(store: Store, run_id: int | None) -> list[tuple[str, str, str]]:
-    return [
-        (
-            op_of(r["left_lora"], r["subject"], r["left_epoch"], r["left_strength"]),
-            op_of(r["right_lora"], r["subject"], r["right_epoch"], r["right_strength"]),
-            str(r["winner"]),
-        )
-        for r in store.comparisons(run_id)
-    ]
+def _votes(store: Store, run_id: int | None) -> dict[tuple, list[tuple[str, str, str]]]:
+    votes: dict[tuple, list[tuple[str, str, str]]] = {}
+    for r in store.comparisons(run_id):
+        group = (r["subject"], r["profile"], r["condition"])
+        left = op_of(r["left_lora"], r["subject"], r["left_epoch"], r["left_strength"], *group[1:])
+        right = op_of(r["right_lora"], r["subject"], r["right_epoch"], r["right_strength"], *group[1:])
+        if left != right:
+            votes.setdefault(group, []).append((left, right, r["winner"]))
+    return votes
 
 
 # -- gold labels -----------------------------------------------------------
@@ -124,7 +127,8 @@ def duel_page(request: Request, run: str | None = None) -> HTMLResponse:
         run_id = _run_id(store, run)
         rows = [dict(r) for r in store.images_for_run(run_id)]
         votes = _votes(store, run_id)
-        results = analyse_all(samples_from_store(store, run_id), bootstrap=100)
+        samples = gate_by_calibration(samples_from_store(store, run_id), calibration(store))
+        results = analyse_all(samples, bootstrap=800)
         runs = [dict(r) for r in store.runs()]
     finally:
         store.close()
@@ -132,9 +136,10 @@ def duel_page(request: Request, run: str | None = None) -> HTMLResponse:
     # acceptance is for the finalists of the automated ranking; without
     # scores every operating point takes part
     finalists = {
-        op_of(r.lora_id, r.subject, r.epoch, r.strength) for r in results[:FINALISTS]
+        operating_point(r) for _, group in groupby(results, key=cohort)
+        for r in list(group)[:FINALISTS]
     } or None
-    pair = pick_pair(rows, votes, finalists)
+    pair = pick_pair(rows, [vote for group in votes.values() for vote in group], finalists)
     scenario = state.project.scenarios.get(pair[0]["scenario"]) if pair else None
     return templates.TemplateResponse(
         request,
@@ -143,8 +148,8 @@ def duel_page(request: Request, run: str | None = None) -> HTMLResponse:
             "project": state.project,
             "pair": pair,
             "scenario": scenario,
-            "standings": standings(votes) if votes else [],
-            "votes": len(votes),
+            "standings": [(group, standings(items)) for group, items in sorted(votes.items())],
+            "votes": sum(map(len, votes.values())),
             "finalists": sorted(finalists or ()),
             "runs": runs,
             "selected": run,
@@ -163,16 +168,24 @@ async def duel_vote(request: Request) -> RedirectResponse:
         right_id = int(str(form.get("right_id", "")))
     except ValueError:
         return _back("/duel", run, err="Bild-IDs fehlen")
+    if any(not 0 < value <= 2**63 - 1 for value in (left_id, right_id)):
+        return _back("/duel", run, err="Ungültige Bild-ID")
     if winner not in ("left", "right", "tie"):
         return _back("/duel", run, err="ungültige Stimme")
 
     store = Store(state.project.db_path)
     try:
-        found = store.conn.execute(
-            "SELECT COUNT(*) AS n FROM images WHERE id IN (?, ?)", (left_id, right_id)
-        ).fetchone()
-        if left_id == right_id or int(found["n"]) != 2:
+        try:
+            run_id = _run_id(store, run)
+        except HTTPException as exc:
+            return _back("/duel", run, err=str(exc.detail))
+        rows = [dict(r) for r in store.images_for_run(run_id, image_ids=(left_id, right_id))]
+        if len(rows) != 2:
             return _back("/duel", run, err="Bild nicht gefunden")
+        left, right = rows
+        if (render_cell(left) != render_cell(right) or row_op(left) == row_op(right)
+                or left["path"] == right["path"]):
+            return _back("/duel", run, err="Die Bilder sind nicht vergleichbar.")
         store.add_comparison(left_id, right_id, winner)
     finally:
         store.close()

@@ -17,11 +17,16 @@ import random
 from collections.abc import Iterable, Sequence
 from typing import Any
 
-from .stats import percentile
+from .stats import op_of, percentile
 
 
-def op_of(lora_id: str, subject: str, epoch: int, strength: float) -> str:
-    return f"{lora_id or f'{subject}:base'}@ep{epoch}@s{float(strength):g}"
+def render_cell(row: dict) -> tuple[str, str, str, str, int]:
+    return (row["subject"], row["profile"], row["condition"], row["scenario"], int(row["seed"]))
+
+
+def row_op(row: dict) -> str:
+    return op_of(row["lora_id"], row["subject"], row["epoch"], row["strength"],
+                 row["profile"], row["condition"])
 
 
 def pick_pair(
@@ -33,12 +38,12 @@ def pick_pair(
     """Two image rows of the least-compared pair of operating points, in random order."""
 
     rng = rng or random.Random()
-    cells: dict[tuple[str, str, int], dict[str, Any]] = {}
+    cells: dict[tuple, dict[str, Any]] = {}
     for row in rows:
-        op = op_of(row["lora_id"], row["subject"], row["epoch"], row["strength"])
+        op = row_op(row)
         if allowed is not None and op not in allowed:
             continue
-        cells.setdefault((row["subject"], row["scenario"], int(row["seed"])), {}).setdefault(op, row)
+        cells.setdefault(render_cell(row), {}).setdefault(op, row)
 
     counts: dict[frozenset[str], int] = {}
     for a, b, _ in votes:
@@ -51,6 +56,8 @@ def pick_pair(
         ops = sorted(by_op)
         for i, a in enumerate(ops):
             for b in ops[i + 1 :]:
+                if by_op[a].get("path") and by_op[a]["path"] == by_op[b].get("path"):
+                    continue
                 seen = counts.get(frozenset((a, b)), 0)
                 if seen < fewest:
                     fewest, best = seen, []

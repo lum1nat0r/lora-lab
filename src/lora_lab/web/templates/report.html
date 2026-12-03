@@ -62,7 +62,9 @@
   {% endif %}
 {% else %}
 
-  {% set best = payload.results[0] %}
+  {% set winners = payload.results|selectattr('rank', 'equalto', 1)|list %}
+  {% if winners|length == 1 %}
+  {% set best = winners[0] %}
   <div class="winner-card">
     <div class="winner-info">
       <div class="k">Empfohlene Einstellung (Platz 1 von {{ payload.results|length }})</div>
@@ -70,7 +72,7 @@
         {{ best.lora_id }}
         <span class="pill">Epoche {{ best.epoch }}</span>
         <span class="pill">Stärke {{ '%g'|format(best.strength) }}</span>
-        <span class="pill">{{ best.subject }}</span>
+        <span class="pill">{{ best.subject }} · {{ best.profile }} · {{ best.condition }}</span>
       </div>
       <div class="winner-metrics">
         <div><span class="muted">Gesamt-Score:</span> <strong>{{ '%.0f%%'|format(best.mean * 100) }}</strong> <span class="muted">(sicher ≥ {{ '%.0f%%'|format(best.lcb * 100) }})</span></div>
@@ -108,8 +110,10 @@
     </div>
     {% endif %}
   </div>
+  {% endif %}
 
   <h2>1 · Ranking der Einstellungen <span class="muted" style="text-transform:none;letter-spacing:0">· {{ payload.samples }} bewertete Bilder · Klick auf „Bilder“ klappt die Vorschau auf</span></h2>
+  <p class="hint">Platzierungen gelten nur innerhalb desselben Subjekts, Profils und derselben Bedingung. Die Abdeckung zeigt gemessene Bilder je Achse; in den Gesamtwert gehen nur durchgängig gemessene Achsen ein.</p>
   <table>
     <tr>
       <th title="Platzierung nach unterer Sicherheitsgrenze (LCB95)">#</th>
@@ -127,13 +131,13 @@
     {% for r in payload.results %}
     {% set op = r.op %}
     <tr>
-      <td class="num"><strong>{{ loop.index }}</strong></td>
+      <td class="num"><strong>{{ r.rank }}</strong></td>
       <td>
         <strong>{{ r.lora_id }}</strong>
         <span class="muted">· ep{{ r.epoch }} · s{{ '%g'|format(r.strength) }}</span>
         {% if r.pareto %}<span class="pill" title="Pareto-optimal: bestes Verhältnis aus Gesamt-Score und Robustheit">Pareto ★</span>{% endif %}
         <div class="hint" style="margin:0">
-          {{ r.subject }} · {{ r.scenarios }} Szenarien
+          {{ r.subject }} · {{ r.profile }} · {{ r.condition }} · {{ r.scenarios }} Szenarien
           {% if r.diversity is not none %} · Diversität {{ '%.0f%%'|format(r.diversity * 100) }}{% endif %}
           {% if r.max_leakage is not none %} · max. Train-Ähnlichkeit {{ '%.0f%%'|format(r.max_leakage * 100) }}{% endif %}
           {% if r.defect_rate is not none %} · <span class="{{ 'fail' if r.defect_rate > 0 else '' }}">Defekte {{ '%.0f%%'|format(r.defect_rate * 100) }}</span>{% endif %}
@@ -141,9 +145,12 @@
       </td>
       <td class="num"><strong>{{ '%.0f%%'|format(r.mean * 100) }}</strong></td>
       <td class="num muted">{{ '%.0f%%'|format(r.lcb * 100) }}</td>
-      <td class="num">{% if r.axes.identity is not none %}{{ '%.0f%%'|format(r.axes.identity * 100) }}{% else %}<span class="muted" title="Kein ArcFace-Modell beim Scoring aktiv">–</span>{% endif %}</td>
-      <td class="num">{% if r.axes.adherence is not none %}{{ '%.0f%%'|format(r.axes.adherence * 100) }}{% else %}<span class="muted" title="Kein VLM-Judge beim Scoring aktiv">–</span>{% endif %}</td>
-      <td class="num">{% if r.axes.quality is not none %}{{ '%.0f%%'|format(r.axes.quality * 100) }}{% else %}<span class="muted">–</span>{% endif %}</td>
+      {% for axis in ('identity', 'adherence', 'quality') %}
+      <td class="num" title="{{ 'Im Ranking' if axis in r.ranking_axes else 'Nicht im Ranking' }}">
+        {{ '%.0f%%'|format(r.axes[axis] * 100) if r.axes[axis] is not none else '–' }}
+        <div class="hint">{{ r.axis_coverage[axis] }}/{{ r.images_total }}</div>
+      </td>
+      {% endfor %}
       <td class="num {{ 'ok' if r.yield_rate >= 0.7 else '' }}">{{ '%.0f%%'|format(r.yield_rate * 100) }}</td>
       <td class="num {{ 'fail' if r.fail_rate > 0 else 'muted' }}">{{ '%.0f%%'|format(r.fail_rate * 100) }}</td>
       <td class="num muted" title="Robustheit (schlechteste 20% Szenarien): {{ '%.0f%%'|format(r.robustness * 100) }} · Seed-Stabilität: {{ '%.0f%%'|format(r.stability * 100) if r.stability is not none else '–' }} · Chance auf Platz 1: {{ '%.0f%%'|format(payload.top_rank.get(op, 0) * 100) }}">
@@ -157,6 +164,9 @@
           </button>
           <form method="post" action="/report/rescore-lora" style="margin:0">
             <input type="hidden" name="lora_id" value="{{ r.lora_id }}">
+            <input type="hidden" name="subject" value="{{ r.subject }}">
+            <input type="hidden" name="profile" value="{{ r.profile }}">
+            <input type="hidden" name="condition" value="{{ r.condition }}">
             <input type="hidden" name="epoch" value="{{ r.epoch }}">
             <input type="hidden" name="strength" value="{{ r.strength }}">
             <input type="hidden" name="run" value="{{ selected or '' }}">
@@ -166,6 +176,8 @@
                 onsubmit="return confirm('Diese Einstellung {% if selected %}im ausgewählten Run{% else %}in ALLEN Runs{% endif %} endgültig löschen?')">
             <input type="hidden" name="lora_id" value="{{ r.lora_id }}">
             <input type="hidden" name="subject" value="{{ r.subject }}">
+            <input type="hidden" name="profile" value="{{ r.profile }}">
+            <input type="hidden" name="condition" value="{{ r.condition }}">
             <input type="hidden" name="epoch" value="{{ r.epoch }}">
             <input type="hidden" name="strength" value="{{ r.strength }}">
             <input type="hidden" name="run" value="{{ selected or '' }}">
@@ -213,7 +225,7 @@
     <summary>Was bedeuten die Spalten genau?</summary>
     <div class="help-grid">
       <div><strong>Gesamt &amp; Sicher ≥ (LCB):</strong> „Gesamt“ ist der Durchschnitt über alle Szenarien. Da manche LoRAs nur zufällig bei einem Seed gut aussehen, sortiert die Tabelle nach <em>Sicher ≥ (LCB95)</em> – dem Wert, den die LoRA mit 95% Sicherheit mindestens hält.</div>
-      <div><strong>Gesicht / Prompt / Qualität:</strong> Die 3 Einzelmessungen. Fehlt ein Wert („–“), war beim Scoring kein Gesichtsmodell (ArcFace) bzw. kein VLM-Judge aktiv – es wurden dann nur die vorhandenen Achsen gewichtet.</div>
+      <div><strong>Gesicht / Prompt / Qualität:</strong> Die 3 Einzelmessungen. Fehlt ein Wert („–“), fehlt eine gültige Messung, etwa weil kein Gesicht erkannt wurde oder der Judge keine Antwort geliefert hat.</div>
       <div><strong>Treffer &amp; Ausfälle:</strong> Ein Bild zählt als <em>Treffer</em>, wenn Gesicht ≥ 60%, Prompt ≥ 80% und Qualität ≥ 30% liegen. Ein <em>Ausfall</em> ist ein kaputtes Bild, falsche Gesichtsanzahl oder Gesicht &lt; 20%.</div>
       <div><strong>Konstanz:</strong> Zeigt den Wert in den schwierigsten Szenarien (Robustheit). Eine hohe Zahl heißt: Die LoRA funktioniert überall, nicht nur im einfachen Portrait-Prompt.</div>
     </div>
@@ -318,6 +330,7 @@
           <span class="muted">(95%: {{ '%+.1f'|format(paired.lcb * 100) }} bis {{ '%+.1f'|format(paired.ucb * 100) }})</span></div>
         <div><span class="muted">Zellen A/B/gleich:</span> {{ paired.wins }} / {{ paired.losses }} / {{ paired.ties }}</div>
         <div><span class="muted">Gepaart:</span> {{ paired.pairs }} Zellen in {{ paired.scenarios }} Szenarien</div>
+        <div><span class="muted">Gemeinsame Achsen:</span> Gesicht {{ paired.axis_pairs.identity }}, Prompt {{ paired.axis_pairs.adherence }}, Qualität {{ paired.axis_pairs.quality }} Zellen</div>
       </div>
       <div class="actions">
         {% for name, diff in paired.per_scenario|dictsort(by='value') %}
@@ -358,6 +371,7 @@
 <div class="compare-block" data-scenario="{{ row.scenario }}" data-seed="{{ row.seed }}">
   <div class="compare-head">
     <strong>Szenario: {{ row.scenario }}</strong>
+    <span class="pill">{{ row.cohort|join(' · ') }}</span>
     <span class="pill">Seed {{ row.seed }}</span>
   </div>
   <div class="compare-grid">

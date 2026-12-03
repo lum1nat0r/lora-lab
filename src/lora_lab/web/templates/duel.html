@@ -6,8 +6,8 @@
   <div>
     <h2 style="margin:0">Blind-A/B-Abnahme</h2>
     <p class="hint" style="margin:4px 0 0">
-      Zwei Bilder mit gleichem Szenario und Seed, aber verschiedener Einstellung – welche ist dir lieber?
-      {% if finalists %}Es treten die Top {{ finalists|length }} des automatischen Rankings gegeneinander an.{% endif %}
+      Zwei Bilder mit gleichem Subjekt, Profil, Bedingung, Szenario und Seed – welches ist dir lieber?
+      {% if finalists %}Es treten die bestplatzierten Einstellungen je Gruppe gegeneinander an.{% endif %}
       Tasten: <kbd>1</kbd> links · <kbd>2</kbd> gleich · <kbd>3</kbd> rechts.
     </p>
   </div>
@@ -56,6 +56,8 @@ document.addEventListener("keydown", (e) => {
 
 <h2>Bradley-Terry-Stand <span class="muted" style="text-transform:none;letter-spacing:0">· {{ votes }} Stimmen</span></h2>
 {% if standings %}
+{% for group, rows in standings %}
+<h3>{{ group|join(' · ') }}</h3>
 <table>
   <tr>
     <th>#</th><th>Einstellung</th>
@@ -63,7 +65,7 @@ document.addEventListener("keydown", (e) => {
     <th title="90%-Bootstrap-Intervall">Bereich</th>
     <th>Duelle</th><th>S / U / N</th>
   </tr>
-  {% for row in standings %}
+  {% for row in rows %}
   <tr>
     <td class="num"><strong>{{ loop.index }}</strong></td>
     <td><strong>{{ row.op }}</strong></td>
@@ -74,6 +76,7 @@ document.addEventListener("keydown", (e) => {
   </tr>
   {% endfor %}
 </table>
+{% endfor %}
 <p class="hint">Überlappen sich die Bereiche zweier Einstellungen, ist der Unterschied noch nicht belastbar – weiter abstimmen.</p>
 {% else %}
 <div class="card">Noch keine Stimmen.</div>

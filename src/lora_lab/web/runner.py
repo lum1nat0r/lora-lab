@@ -149,6 +149,10 @@ class RunManager:
         strength: float | None = None,
         run_id: int | None = None,
         job_ids: list[int] | None = None,
+        *,
+        subject: str | None = None,
+        profile: str | None = None,
+        condition: str | None = None,
     ) -> None:
         from ..scorers.run import build_default_scorers, score_run
 
@@ -164,7 +168,8 @@ class RunManager:
         judge = None
         try:
             rows = store.images_for_run(
-                run_id, lora_id=lora_id, epoch=epoch, strength=strength, job_ids=job_ids
+                run_id, lora_id=lora_id, epoch=epoch, strength=strength, job_ids=job_ids,
+                subject=subject, profile=profile, condition=condition,
             )
             if job_ids is not None and {row["job_id"] for row in rows} != set(job_ids):
                 raise ValueError("Mindestens ein Job ist nicht abgeschlossen oder hat keine Bilder.")
@@ -202,6 +207,9 @@ class RunManager:
                 epoch=epoch,
                 strength=strength,
                 job_ids=job_ids,
+                subject=subject,
+                profile=profile,
+                condition=condition,
                 skip_existing=only_missing,
                 on_progress=on_progress,
                 should_cancel=self.cancel.is_set,

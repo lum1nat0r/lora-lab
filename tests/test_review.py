@@ -158,17 +158,19 @@ def test_bradley_terry_orders_by_wins() -> None:
 def test_pick_pair_shares_cell_and_prefers_unseen_pairs() -> None:
     rows = [
         {"id": i, "lora_id": lora, "subject": "s", "epoch": 1, "strength": 1.0,
-         "scenario": "sc", "seed": seed}
+         "scenario": "sc", "seed": seed, "profile": "fast", "condition": "lora"}
         for i, (lora, seed) in enumerate(
             [("a", 1), ("b", 1), ("c", 1), ("a", 2), ("b", 2)]
         )
     ]
-    votes = [("a@ep1@s1", "b@ep1@s1", "left")]
+    votes = [("a@ep1@s1@s/fast/lora", "b@ep1@s1@s/fast/lora", "left")]
     for _ in range(20):
         left, right = pick_pair(rows, votes, rng=random.Random(_))
         assert left["seed"] == right["seed"]
         assert {left["lora_id"], right["lora_id"]} != {"a", "b"}
     assert pick_pair(rows[:1], []) is None
+    assert pick_pair([rows[0], rows[1] | {"profile": "reference"}], []) is None
+    assert pick_pair([rows[0], rows[1] | {"condition": "no_trigger"}], []) is None
 
 
 # -- near duplicates ------------------------------------------------------------
@@ -258,6 +260,10 @@ def test_label_and_duel_pages(root: Path, tmp_path: Path) -> None:
                                       "winner": "left"}, follow_redirects=False).status_code == 303
     assert client.post("/duel", data={"left_id": "1", "right_id": "1", "winner": "left"},
                        follow_redirects=False).headers["location"].startswith("/duel?err=")
+    assert "err=" in client.post(
+        "/duel", data={"left_id": image_ids[0], "right_id": image_ids[3], "winner": "left"},
+        follow_redirects=False,
+    ).headers["location"]
     standings_page = client.get("/duel")
     assert "1 Stimmen" in standings_page.text
     assert "lora_a@ep20@s1" in standings_page.text

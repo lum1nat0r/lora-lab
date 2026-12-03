@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from dataclasses import replace
+from itertools import groupby
 
 from ..db import Store
 from ..scorers.defects import pairwise_diversity
@@ -13,13 +15,16 @@ from .stats import (
     LoraResult,
     Sample,
     analyse_all,
+    cohort,
     image_utility,
     is_fail,
     is_pass,
     mean,
+    operating_point,
     paired_difference,
     pareto_front,
     rank_stability,
+    ranking_weights,
 )
 
 HEADER = (
@@ -88,6 +93,8 @@ def samples_from_store(store: Store, run_id: int | None = None) -> list[Sample]:
                 embedding=embedding,
                 defect_index=float(raw_def) if raw_def is not None else None,
                 defects=tuple(str(x) for x in (def_meta.get("detected") or ())),
+                profile=str(row["profile"]),
+                condition=str(row["condition"]),
             )
         )
     return samples
@@ -119,10 +126,14 @@ def paired_report(
     *,
     bootstrap: int = 2000,
 ) -> dict | None:
-    """Paired difference of two operating points (``lora@epN@sX``)."""
+    """Paired difference; short selectors remain valid if unambiguous in their run."""
 
     def pick(samples: list[Sample], op: str) -> list[Sample]:
-        return [s for s in samples if f"{s.lora_id}@ep{s.epoch}@s{s.strength:g}" == op]
+        exact = [s for s in samples if operating_point(s) == op]
+        if exact:
+            return exact
+        short = [s for s in samples if operating_point(s).rsplit('@', 1)[0] == op]
+        return short if len({operating_point(s) for s in short}) == 1 else []
 
     result = paired_difference(pick(samples_a, op_a), pick(samples_b, op_b), n=bootstrap)
     if result is not None:
@@ -130,34 +141,13 @@ def paired_report(
     return result
 
 
-def operating_point(result: LoraResult) -> str:
-    return f"{result.lora_id}@ep{result.epoch}@s{result.strength:g}"
-
-
-def scenario_breakdown(
-    samples: list[Sample], weights: dict[str, float] | None = None
-) -> list[dict]:
-    acc: dict[tuple[str, int, float, str], list[float]] = {}
-    for sample in samples:
-        utility = image_utility(sample, weights)
-        if utility is None:
-            continue
-        key = (sample.lora_id, sample.epoch, sample.strength, sample.scenario)
-        acc.setdefault(key, []).append(utility)
-    rows = []
-    for (lora_id, epoch, strength, scenario), values in sorted(acc.items()):
-        rows.append(
-            {
-                "op": f"{lora_id}@ep{epoch}@s{strength:g}",
-                "lora_id": lora_id,
-                "epoch": epoch,
-                "strength": strength,
-                "scenario": scenario,
-                "mean": mean(values),
-                "n": len(values),
-            }
-        )
-    return rows
+def scenario_breakdown(images: dict[tuple[str, str], list[dict]]) -> list[dict]:
+    return [
+        {"op": op, "lora_id": items[0]["lora_id"], "epoch": items[0]["epoch"],
+         "strength": items[0]["strength"], "scenario": scenario, "cohort": items[0]["cohort"],
+         "mean": mean(item["utility"] for item in items), "n": len(items)}
+        for (op, scenario), items in sorted(images.items())
+    ]
 
 
 def _shade(value: float) -> str:
@@ -168,7 +158,8 @@ def _shade(value: float) -> str:
 def _series(rows: list[dict], field: str) -> dict[str, list[dict]]:
     acc: dict[str, dict[float, list[float]]] = {}
     for row in rows:
-        acc.setdefault(row["lora_id"], {}).setdefault(row[field], []).append(row["mean"])
+        label = f"{row['lora_id']} · {' / '.join(row['cohort'])}"
+        acc.setdefault(label, {}).setdefault(row[field], []).append(row["mean"])
     out: dict[str, list[dict]] = {}
     for lora_id, buckets in acc.items():
         out[lora_id] = [
@@ -179,7 +170,15 @@ def _series(rows: list[dict], field: str) -> dict[str, list[dict]]:
 
 
 def format_results(results: list[LoraResult]) -> str:
-    lines = [HEADER, "-" * len(HEADER)]
+    lines = []
+    for group, rows in groupby(results, key=cohort):
+        lines.extend([" / ".join(group), HEADER, "-" * len(HEADER)])
+        lines.extend(_format_rows(rows))
+    return "\n".join(lines)
+
+
+def _format_rows(results) -> list[str]:
+    lines = []
     for index, result in enumerate(results, start=1):
         stability = f"{result.stability:.2f}" if result.stability is not None else "  - "
         lines.append(
@@ -187,9 +186,9 @@ def format_results(results: list[LoraResult]) -> str:
             f"{result.epoch:>4} {result.strength:>4g} {result.n:>5} "
             f"{result.mean:>6.3f} {result.lcb:>6.3f} {result.robustness:>6.3f} "
             f"{stability:>6} {result.yield_rate:>5.0%} {result.fail_rate:>5.0%} "
-            f"{result.scenarios:>4}"
+            f"{result.scenarios:>4}  {operating_point(result)}"
         )
-    return "\n".join(lines)
+    return lines
 
 
 def build_report(
@@ -203,21 +202,22 @@ def build_report(
     calibration = judge_calibration(store)
     samples = gate_by_calibration(samples_from_store(store, run_id), calibration)
     results = analyse_all(samples, weights=weights, bootstrap=bootstrap)
-    keys = {operating_point(r): r for r in results}
-    sums = {key: {axis: 0.0 for axis in AXES} for key in keys}
-    seen = {key: {axis: 0 for axis in AXES} for key in keys}
+    common_weights = ranking_weights(samples, weights)
+    totals = Counter(operating_point(s) for s in samples)
+    sums = {key: dict.fromkeys(AXES, 0.0) for key in totals}
+    seen = {key: dict.fromkeys(AXES, 0) for key in totals}
 
     images_by_op: dict[str, list[dict]] = {}
     images_by_cell: dict[tuple[str, str], list[dict]] = {}
-    compare_slots: dict[tuple[str, int], dict[str, dict]] = {}
+    compare_slots: dict[tuple[str, str, str, str, int], dict[str, dict]] = {}
     embeddings_by_op: dict[str, list[list[float]]] = {}
     leakages_by_op: dict[str, list[float]] = {}
     defects_by_op: dict[str, list[bool]] = {}
     unscored: list[dict] = []
 
     for sample in samples:
-        key = f"{sample.lora_id}@ep{sample.epoch}@s{sample.strength:g}"
-        utility = image_utility(sample, weights)
+        key = operating_point(sample)
+        utility = image_utility(sample, common_weights.get(cohort(sample), {}))
         adh_summary = _format_adherence_details(
             sample.adherence_passed, sample.adherence_failed, sample.adherence_missing
         )
@@ -227,6 +227,7 @@ def build_report(
             "op": key,
             "lora_id": sample.lora_id,
             "subject": sample.subject,
+            "cohort": cohort(sample),
             "epoch": sample.epoch,
             "strength": sample.strength,
             "scenario": sample.scenario,
@@ -252,22 +253,21 @@ def build_report(
             leakages_by_op.setdefault(key, []).append(sample.leakage)
         if sample.defect_index is not None:
             defects_by_op.setdefault(key, []).append(bool(sample.defects))
-        if sample.path:
-            compare_slots.setdefault((sample.scenario, sample.seed), {})[key] = item
-        if utility is None:
-            if sample.path:
-                unscored.append(item)
-            continue
-        if sample.path:
-            images_by_op.setdefault(key, []).append(item)
-            images_by_cell.setdefault((key, sample.scenario), []).append(item)
-        if key not in sums:
-            continue
         for axis in AXES:
             value = getattr(sample, axis)
             if value is not None:
                 sums[key][axis] += value
                 seen[key][axis] += 1
+        if sample.path:
+            cell = (*cohort(sample), sample.scenario, sample.seed)
+            compare_slots.setdefault(cell, {})[key] = item
+        if utility is None:
+            if sample.path:
+                unscored.append(item)
+            continue
+        images_by_cell.setdefault((key, sample.scenario), []).append(item)
+        if sample.path:
+            images_by_op.setdefault(key, []).append(item)
 
     for items in images_by_op.values():
         items.sort(key=lambda x: -(x["utility"] or 0.0))
@@ -282,7 +282,7 @@ def build_report(
         for name in sums
     }
 
-    breakdown = scenario_breakdown(samples, weights)
+    breakdown = scenario_breakdown(images_by_cell)
     scenarios = sorted({row["scenario"] for row in breakdown} | {s.scenario for s in samples})
     seeds = sorted({s.seed for s in samples})
     matrix: dict[str, dict[str, dict]] = {}
@@ -295,19 +295,23 @@ def build_report(
             "images": cell_images,
         }
 
-    op_order = [operating_point(r) for r in results]
-    if not op_order:
-        op_order = sorted({f"{s.lora_id}@ep{s.epoch}@s{s.strength:g}" for s in samples})
-    ranks = rank_stability(components, draws=stability_draws) if results else {}
+    op_order = list(dict.fromkeys([*(operating_point(r) for r in results), *sorted(totals)]))
+    ranks: dict = {}
+    pareto_ops = []
+    ranks_in_group = {}
+    for group, rows in groupby(results, key=cohort):
+        points = {operating_point(r): (r.mean, r.robustness) for r in rows}
+        group_weights = common_weights[group]
+        ranks.update(rank_stability(
+            {op: {axis: components[op][axis] for axis in group_weights} for op in points},
+            weights=group_weights, draws=stability_draws,
+        ))
+        pareto_ops.extend(pareto_front(points))
+        ranks_in_group.update({op: rank for rank, op in enumerate(points, 1)})
     top_rank = {
         name: sum(p for rank, p in values.items() if rank <= 1.5)
         for name, values in ranks.items()
     }
-    pareto_ops = (
-        pareto_front({operating_point(r): (r.mean, r.robustness) for r in results})
-        if results
-        else []
-    )
     pareto_set = set(pareto_ops)
     return {
         "samples": sum(r.n for r in results),
@@ -323,17 +327,24 @@ def build_report(
         "epoch_series": _series(breakdown, "epoch"),
         "compare": [
             {
+                "cohort": (subject, profile, condition),
                 "scenario": scenario,
                 "seed": seed,
                 "by_op": slots,
             }
-            for (scenario, seed), slots in sorted(compare_slots.items())
+            for (subject, profile, condition, scenario, seed), slots in sorted(compare_slots.items())
         ],
         "results": [
             {
                 "op": operating_point(r),
                 "lora_id": r.lora_id,
                 "subject": r.subject,
+                "profile": r.profile,
+                "condition": r.condition,
+                "rank": ranks_in_group[operating_point(r)],
+                "ranking_axes": list(common_weights[cohort(r)]),
+                "axis_coverage": seen[operating_point(r)],
+                "images_total": totals[operating_point(r)],
                 "epoch": r.epoch,
                 "strength": r.strength,
                 "n": r.n,

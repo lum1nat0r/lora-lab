@@ -149,13 +149,15 @@ def create_app(
         subject = str(form.get("subject", "")).strip()
         all_runs = form.get("all_runs") == "1"
         query_id = "" if lora_id == f"{subject}:base" else lora_id
+        profile = str(form.get("profile", "")).strip()
+        condition = str(form.get("condition", "")).strip()
         db = store()
         try:
             try:
                 epoch = int(str(form.get("epoch", "")))
                 strength = float(str(form.get("strength", "")))
-                if not lora_id or not subject or not isfinite(strength):
-                    raise ValueError("LoRA, Subjekt, Epoche und Stärke angeben.")
+                if not all((lora_id, subject, profile, condition)) or not isfinite(strength):
+                    raise ValueError("Die vollständige LoRA-Einstellung auswählen.")
                 run_id = _deletion_scope(db, run_name, all_runs)
             except ValueError as exc:
                 return _delete_error(str(exc))
@@ -163,6 +165,8 @@ def create_app(
                 state.project.data_dir,
                 query_id,
                 subject=subject,
+                profile=profile,
+                condition=condition,
                 epoch=epoch,
                 strength=strength,
                 run_id=run_id,
@@ -188,25 +192,23 @@ def create_app(
         form = await request.form()
         lora_id = str(form.get("lora_id", "")).strip()
         run_name = str(form.get("run", "")).strip() or None
-        raw_epoch = str(form.get("epoch", "")).strip()
-        raw_strength = str(form.get("strength", "")).strip()
-        epoch = int(raw_epoch) if raw_epoch else None
-        strength = float(raw_strength) if raw_strength else None
+        subject = str(form.get("subject", "")).strip()
+        profile = str(form.get("profile", "")).strip()
+        condition = str(form.get("condition", "")).strip()
+        try:
+            epoch = int(str(form.get("epoch", "")))
+            strength = float(str(form.get("strength", "")))
+            if not all((lora_id, subject, profile, condition)) or not isfinite(strength):
+                raise ValueError("Die vollständige LoRA-Einstellung auswählen.")
+            run_id = _run_id_from_name(state, run_name)
+        except (ValueError, HTTPException) as exc:
+            return _delete_error(str(exc))
 
-        if not lora_id:
-            return RedirectResponse("/report?" + urlencode({"err": "lora_id fehlt"}), status_code=303)
-
-        run_id = _run_id_from_name(state, run_name)
-        if run_name and run_id is None:
-            return RedirectResponse(
-                "/report?" + urlencode({"err": f"Run '{run_name}' nicht gefunden"}),
-                status_code=303,
-            )
-
-        query_id = "" if lora_id.endswith(":base") else lora_id
+        query_id = "" if lora_id == f"{subject}:base" else lora_id
         try:
             state.runner.start(
-                "score", state.runner.score, False, query_id, epoch, strength, run_id
+                "score", state.runner.score, False, query_id, epoch, strength, run_id,
+                subject=subject, profile=profile, condition=condition,
             )
         except RuntimeError as exc:
             return RedirectResponse("/report?" + urlencode({"err": str(exc)}), status_code=303)
@@ -301,7 +303,9 @@ def _paired(
             run_id = int(row["id"])
         samples[side] = gate_by_calibration(samples_from_store(db, run_id), payload["calibration"])
     result = paired_report(samples["a"], samples["b"], a, b, bootstrap=1000)
-    return result or {"error": f"{a} und {b} haben keine gemeinsamen Szenario/Seed-Zellen"}
+    return result or {"error": f"{a} und {b} haben keine gemeinsamen Szenario/Seed-Zellen "
+                               "mit gleichem Subjekt, Profil, Bedingung und gemeinsamen Achsen "
+                               "(bei mehrdeutigen Namen die vollständige Einstellung wählen)."}
 
 
 def _run_id_from_name(state: AppState, run: str | None) -> int | None:
@@ -310,7 +314,9 @@ def _run_id_from_name(state: AppState, run: str | None) -> int | None:
     db = Store(state.project.db_path)
     try:
         row = db.run_by_name(run)
-        return int(row["id"]) if row else None
+        if row is None:
+            raise HTTPException(404, f"Run '{run}' nicht gefunden")
+        return int(row["id"])
     finally:
         db.close()
 

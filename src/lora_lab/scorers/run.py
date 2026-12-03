@@ -104,6 +104,9 @@ def score_run(
     epoch: int | None = None,
     strength: float | None = None,
     job_ids: Iterable[int] | None = None,
+    subject: str | None = None,
+    profile: str | None = None,
+    condition: str | None = None,
     limit: int | None = None,
     skip_existing: bool = False,
     on_progress: Callable[[str], None] | None = None,
@@ -119,7 +122,8 @@ def score_run(
 
     scorer_list = list(scorers)
     rows = store.images_for_run(
-        run_id, lora_id=lora_id, epoch=epoch, strength=strength, job_ids=job_ids
+        run_id, lora_id=lora_id, epoch=epoch, strength=strength, job_ids=job_ids,
+        subject=subject, profile=profile, condition=condition,
     )
     counts: dict[str, int] = {}
     seen = 0
