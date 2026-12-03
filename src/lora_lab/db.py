@@ -608,12 +608,16 @@ class Store:
         data_dir: Path,
         lora_id: str,
         *,
+        subject: str,
         epoch: int | None = None,
         strength: float | None = None,
         run_id: int | None = None,
+        all_runs: bool = False,
     ) -> dict[str, int]:
-        clauses = ["jobs.lora_id = ?"]
-        params: list[Any] = [lora_id]
+        if (run_id is not None) == all_runs:
+            raise ValueError("choose one run or explicitly choose all runs")
+        clauses = ["jobs.lora_id = ?", "jobs.subject = ?"]
+        params: list[Any] = [lora_id, subject]
         if epoch is not None:
             clauses.append("jobs.epoch = ?")
             params.append(epoch)
@@ -635,11 +639,14 @@ class Store:
 
         cur = self.conn.execute(f"DELETE FROM jobs WHERE {where}", params)
         jobs_deleted = cur.rowcount
-        self.conn.execute("DELETE FROM runs WHERE id NOT IN (SELECT DISTINCT run_id FROM jobs)")
         self.conn.commit()
         return {"jobs": jobs_deleted, "files": files}
 
-    def delete_run(self, data_dir: Path, run_id: int | None = None) -> dict[str, int]:
+    def delete_run(
+        self, data_dir: Path, run_id: int | None = None, *, all_runs: bool = False
+    ) -> dict[str, int]:
+        if (run_id is not None) == all_runs:
+            raise ValueError("choose one run or explicitly choose all runs")
         if run_id is None:
             rows = self.conn.execute("SELECT path FROM images").fetchall()
             files = self._unlink_image_paths(data_dir, [str(r["path"]) for r in rows])

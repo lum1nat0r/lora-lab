@@ -114,11 +114,11 @@ def test_delete_run_keeps_files_shared_with_other_runs(tmp_path: Path) -> None:
 def test_delete_lora_keeps_files_shared_with_other_runs(tmp_path: Path) -> None:
     store, data, image, run_one, run_two = _shared_image_store(tmp_path)
 
-    stats = store.delete_lora(data, "l", run_id=run_one)
+    stats = store.delete_lora(data, "l", subject="c", run_id=run_one)
     assert stats == {"jobs": 1, "files": 0}
     assert image.exists()
 
-    stats = store.delete_lora(data, "l", run_id=run_two)
+    stats = store.delete_lora(data, "l", subject="c", run_id=run_two)
     assert stats == {"jobs": 1, "files": 1}
     assert not image.exists()
     store.close()

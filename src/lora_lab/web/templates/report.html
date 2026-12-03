@@ -23,8 +23,9 @@
       </select>
     </form>
     <form method="post" action="/report/delete-run"
-          onsubmit="return confirm('{% if selected %}Run \x27{{ selected }}\x27 inklusive aller generierten Bilder endgültig von der Festplatte löschen?{% else %}ALLE Runs und generierten Bilder endgültig von der Festplatte löschen?{% endif %}')">
+          onsubmit="return confirm('{% if selected %}Den ausgewählten Run und seine nicht geteilten Bilder endgültig löschen?{% else %}ALLE Runs und generierten Bilder endgültig von der Festplatte löschen?{% endif %}')">
       <input type="hidden" name="run" value="{{ selected or '' }}">
+      {% if not selected %}<input type="hidden" name="all_runs" value="1">{% endif %}
       <button type="submit" class="danger btn-sm">
         {% if selected %}Run löschen{% else %}Alle löschen{% endif %}
       </button>
@@ -162,11 +163,13 @@
             <button type="submit" class="btn-sm" title="Alle Bilder dieser Einstellung mit den aktuellen Scoring-Modellen neu bewerten (nützlich nach Änderungen am Referenz-Set)">Neu bewerten</button>
           </form>
           <form method="post" action="/report/delete-lora" style="margin:0"
-                onsubmit="return confirm('Generierte Bilder und Ergebnisse für {{ r.lora_id }} (ep{{ r.epoch }}, s{{ '%g'|format(r.strength) }}) von der Festplatte löschen?')">
+                onsubmit="return confirm('Diese Einstellung {% if selected %}im ausgewählten Run{% else %}in ALLEN Runs{% endif %} endgültig löschen?')">
             <input type="hidden" name="lora_id" value="{{ r.lora_id }}">
+            <input type="hidden" name="subject" value="{{ r.subject }}">
             <input type="hidden" name="epoch" value="{{ r.epoch }}">
             <input type="hidden" name="strength" value="{{ r.strength }}">
             <input type="hidden" name="run" value="{{ selected or '' }}">
+            {% if not selected %}<input type="hidden" name="all_runs" value="1">{% endif %}
             <button type="submit" class="danger btn-sm" title="Bilder &amp; DB-Einträge dieser LoRA-Einstellung löschen">Löschen</button>
           </form>
         </div>

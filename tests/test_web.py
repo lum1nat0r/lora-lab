@@ -70,7 +70,8 @@ def test_dashboard_and_report_render(root: Path, tmp_path: Path) -> None:
     # Delete a single LoRA operating point and verify files + DB records are gone
     res = client.post(
         "/report/delete-lora",
-        data={"lora_id": "lora_a", "epoch": "20", "strength": "1.0", "run": ""},
+        data={"lora_id": "lora_a", "subject": "subject_a", "epoch": "20",
+              "strength": "1.0", "all_runs": "1"},
         follow_redirects=False,
     )
     assert res.status_code == 303
@@ -90,6 +91,39 @@ def test_dashboard_and_report_render(root: Path, tmp_path: Path) -> None:
     assert api_empty["samples"] == 0
     assert api_empty["results"] == []
     assert list((project.data_dir / "images").rglob("*.png")) == []
+
+
+def test_report_deletion_requires_exact_scope(root: Path, tmp_path: Path) -> None:
+    project = _seed(root, tmp_path)
+    with Store(project.db_path) as store:
+        smoke = store.run_by_name("smoke")["id"]
+        other = store.upsert_run("other", "hash", "fast", {})
+        for run, subject in ((smoke, "subject_a"), (smoke, "subject_b"), (other, "subject_a")):
+            job = Job(subject, "", 0, 0, "landscape", 1, condition="base_only")
+            job_id = store.add_job(run, subject, job, {})
+            relative = f"images/baseline-{run}-{subject}.png"
+            (project.data_dir / relative).write_bytes(b"png")
+            store.add_image(job_id, 0, "frame.png", "", "output", relative, None, 1, 1, 3)
+            store.set_status(job_id, "done")
+    client = TestClient(create_app(project))
+    form = {"lora_id": "subject_a:base", "subject": "subject_a", "epoch": "0", "strength": "0"}
+    for scope in ({"run": "missing"}, {}, {"run": "smoke", "all_runs": "1"}):
+        for target, data in (("lora", form | scope), ("run", scope)):
+            res = client.post(f"/report/delete-{target}", data=data, follow_redirects=False)
+            assert "err=" in res.headers["location"]
+    with Store(project.db_path) as store:
+        assert store.image_count() == 7
+
+    res = client.post("/report/delete-lora", data=form | {"run": "smoke"}, follow_redirects=False)
+    assert "ok=" in res.headers["location"]
+    assert not (project.data_dir / f"images/baseline-{smoke}-subject_a.png").exists()
+    assert (project.data_dir / f"images/baseline-{smoke}-subject_b.png").exists()
+    assert (project.data_dir / f"images/baseline-{other}-subject_a.png").exists()
+
+    res = client.post("/report/delete-run", data={"all_runs": "1"}, follow_redirects=False)
+    assert "ok=" in res.headers["location"]
+    with Store(project.db_path) as store:
+        assert store.image_count() == 0
 
 
 def test_report_payload_is_cached_until_data_changes(root, tmp_path, monkeypatch) -> None:

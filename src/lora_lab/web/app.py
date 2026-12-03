@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from math import isfinite
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -145,27 +146,27 @@ def create_app(
         form = await request.form()
         lora_id = str(form.get("lora_id", "")).strip()
         run_name = str(form.get("run", "")).strip() or None
-        raw_epoch = str(form.get("epoch", "")).strip()
-        raw_strength = str(form.get("strength", "")).strip()
-        epoch = int(raw_epoch) if raw_epoch else None
-        strength = float(raw_strength) if raw_strength else None
-
-        if not lora_id:
-            return RedirectResponse("/report?" + urlencode({"err": "lora_id fehlt"}), status_code=303)
-
-        query_id = "" if lora_id.endswith(":base") else lora_id
+        subject = str(form.get("subject", "")).strip()
+        all_runs = form.get("all_runs") == "1"
+        query_id = "" if lora_id == f"{subject}:base" else lora_id
         db = store()
         try:
-            run_id = None
-            if run_name:
-                row = db.run_by_name(run_name)
-                run_id = int(row["id"]) if row else None
+            try:
+                epoch = int(str(form.get("epoch", "")))
+                strength = float(str(form.get("strength", "")))
+                if not lora_id or not subject or not isfinite(strength):
+                    raise ValueError("LoRA, Subjekt, Epoche und Stärke angeben.")
+                run_id = _deletion_scope(db, run_name, all_runs)
+            except ValueError as exc:
+                return _delete_error(str(exc))
             stats = db.delete_lora(
                 state.project.data_dir,
                 query_id,
+                subject=subject,
                 epoch=epoch,
                 strength=strength,
                 run_id=run_id,
+                all_runs=all_runs,
             )
         finally:
             db.close()
@@ -230,18 +231,14 @@ def create_app(
         form = await request.form()
         run_name = str(form.get("run", "")).strip() or None
 
+        all_runs = form.get("all_runs") == "1"
         db = store()
         try:
-            run_id = None
-            if run_name:
-                row = db.run_by_name(run_name)
-                if not row:
-                    return RedirectResponse(
-                        "/report?" + urlencode({"err": f"Run '{run_name}' nicht gefunden"}),
-                        status_code=303,
-                    )
-                run_id = int(row["id"])
-            stats = db.delete_run(state.project.data_dir, run_id=run_id)
+            try:
+                run_id = _deletion_scope(db, run_name, all_runs)
+            except ValueError as exc:
+                return _delete_error(str(exc))
+            stats = db.delete_run(state.project.data_dir, run_id=run_id, all_runs=all_runs)
         finally:
             db.close()
 
@@ -272,6 +269,21 @@ def create_app(
         return FileResponse(target)
 
     return app
+
+
+def _deletion_scope(db: Store, name: str | None, all_runs: bool) -> int | None:
+    if bool(name) == all_runs:
+        raise ValueError("Einen Run oder ausdrücklich alle Runs auswählen.")
+    if all_runs:
+        return None
+    row = db.run_by_name(name)
+    if row is None:
+        raise ValueError(f"Run '{name}' nicht gefunden")
+    return int(row["id"])
+
+
+def _delete_error(message: str) -> RedirectResponse:
+    return RedirectResponse("/report?" + urlencode({"err": message}), status_code=303)
 
 
 def _paired(
