@@ -103,7 +103,7 @@
 <form method="post" class="actions" action="/run/queue/start{% if render_run %}?render_run={{ render_run|urlencode }}{% endif %}">
   <button class="primary" type="submit" data-run-button {% if snapshot.running %}disabled{% endif %}>Warteschlange starten / fortsetzen</button>
 </form>
-<p class="hint">Die Runs laufen in Listenreihenfolge. Nach einem Fehler oder Neustart hier fortsetzen. Einen defekten Eintrag kannst du entfernen, ohne bereits erzeugte Ergebnisse zu löschen.</p>
+<p class="hint">Die Runs laufen in Listenreihenfolge. Scoring-Fehler halten die Warteschlange nicht an; fehlende Scores kannst du unten nachholen. Nach einem Renderfehler oder Neustart hier fortsetzen. Einen defekten Eintrag kannst du entfernen, ohne bereits erzeugte Ergebnisse zu löschen.</p>
 {% endif %}
 
 <div id="run-live" data-finished-at="{{ snapshot.finished_at or '' }}">

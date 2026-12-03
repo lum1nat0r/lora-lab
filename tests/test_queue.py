@@ -290,7 +290,7 @@ def test_queue_pause_and_restart_reuses_accepted_comfy_prompt(queue_project, com
     assert len([e for e in events if e[0] == "object_info"]) == 2
 
 
-def test_queue_vlm_failure_pauses_and_retries_scoring_without_rendering(queue_project, comfy, monkeypatch):
+def test_queue_continues_when_vlm_is_unreachable(queue_project, comfy, monkeypatch):
     events, _ = comfy
     p = queue_project
     p.vlm_url, p.vlm_model = "http://fake-judge", "test-judge"
@@ -299,7 +299,7 @@ def test_queue_vlm_failure_pauses_and_retries_scoring_without_rendering(queue_pr
     def judge_reply(request):
         events.append(("judge",))
         if fail:
-            return httpx.Response(401, json={"error": "simulated credentials error"})
+            raise httpx.ConnectError("Ollama unreachable", request=request)
         text = json.loads(request.content)["messages"][-1]["content"][0]["text"]
         content = json.dumps({line[2:].split(":", 1)[0]: True for line in text.splitlines()
                               if line.startswith("- ") and ":" in line})
@@ -312,14 +312,22 @@ def test_queue_vlm_failure_pauses_and_retries_scoring_without_rendering(queue_pr
         p.grid.loras = [_lora(Y_SMALL, "y2")]
         _enqueue(client)
         _post(client, "queue/start")
-        failed = _finish(client)
-        assert _statuses(failed) == ["failed", "pending"]
-        assert "VLM-Anfragen fehlgeschlagen" in failed["queue"][0]["error"]
+        finished = _finish(client)
+        assert _statuses(finished) == ["done", "done"]
+        assert finished["error"] is None
+        first, second = finished["queue"]
+        assert "VLM-Anfragen fehlgeschlagen" in first["error"]
+        assert second["error"] is None
+        with Store(p.db_path) as store:
+            run_id = store.run_by_name(first["run_name"])["id"]
+            rows = store.scored_images(run_id)
+            assert len(rows) == 2
+            assert all(row["quality"] is not None and row["adherence"] is None for row in rows)
+
         fail = False
-        _post(client, "queue/start")
-        assert _statuses(_finish(client)) == ["done", "done"]
+        _post(client, "score", missing_run=first["run_name"])
+        assert _finish(client)["error"] is None
     assert len([e for e in events if e[0] == "render"]) == 4
     with Store(p.db_path) as store:
-        run_id = store.run_by_name(failed["queue"][0]["run_name"])["id"]
         rows = store.scored_images(run_id)
         assert next(row for row in rows if row["scenario"] == "day")["adherence"] == 1.0

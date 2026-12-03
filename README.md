@@ -76,6 +76,9 @@ hinzufügen** queues the same plan as **Grid fortsetzen**, whether it's the
 current grid or a saved render plan.
 Changes to the selection do not affect entries already queued. **Nach dem
 Rendern scoren** fills missing scores for that run before the next one starts.
+Scoring errors (including an unavailable VLM) are shown on the queue entry but
+don't stop the queue. Use **Fehlende Scores dieses Runs berechnen** to retry
+missing scores without rendering again. Render errors still stop the queue.
 The queue is stored in SQLite. After a pause, error, or app restart, use
 **Warteschlange starten / fortsetzen**. Completed renders and existing scores
 are reused. Removing an unfinished entry leaves its results intact.

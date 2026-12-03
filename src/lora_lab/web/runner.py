@@ -173,6 +173,7 @@ class RunManager:
             while not self.cancel.is_set() and (item := store.next_queued_run()) is not None:
                 entry_id = self.queue_id = item["id"]
                 self._append(f"Queue #{entry_id}")
+                scoring_warning = None
                 try:
                     self._queue_phase(store, entry_id, "rendering")
                     run_id = item["run_id"]
@@ -198,8 +199,14 @@ class RunManager:
                         raise RuntimeError(f"{stats.failed} Renderjobs fehlgeschlagen. Details im Protokoll.")
                     if item["auto_score"]:
                         self._queue_phase(store, entry_id, "scoring")
-                        self.score(run_id=run_id, completed_only=True, project=project,
-                                   fail_on_judge_error=True)
+                        try:
+                            self.score(run_id=run_id, completed_only=True, project=project,
+                                       fail_on_judge_error=True)
+                        except Cancelled:
+                            raise
+                        except Exception as exc:
+                            scoring_warning = f"Scoring unvollständig: {exc}"
+                            self._append(scoring_warning)
                     self._check_cancel()
                 except Cancelled:
                     store.update_queued_run(entry_id, "paused")
@@ -207,7 +214,7 @@ class RunManager:
                 except Exception as exc:
                     store.update_queued_run(entry_id, "failed", error=str(exc))
                     raise
-                store.update_queued_run(entry_id, "done")
+                store.update_queued_run(entry_id, "done", error=scoring_warning)
 
     def _queue_phase(self, store: Store, entry_id: int, phase: str) -> None:
         self._check_cancel()
