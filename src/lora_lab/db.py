@@ -31,6 +31,18 @@ CREATE TABLE IF NOT EXISTS runs (
     meta_json   TEXT
 );
 
+CREATE TABLE IF NOT EXISTS run_queue (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    folder      TEXT NOT NULL,
+    subject     TEXT NOT NULL,
+    lora_count  INTEGER NOT NULL,
+    auto_score  INTEGER NOT NULL,
+    plan        TEXT NOT NULL,
+    run_id      INTEGER REFERENCES runs(id) ON DELETE SET NULL,
+    status      TEXT NOT NULL DEFAULT 'pending',
+    error       TEXT
+);
+
 CREATE TABLE IF NOT EXISTS jobs (
     id          INTEGER PRIMARY KEY,
     job_hash    TEXT NOT NULL,
@@ -222,6 +234,46 @@ class Store:
     def run_manifest(self, run_id: int) -> dict | None:
         row = self.conn.execute("SELECT meta_json FROM runs WHERE id = ?", (run_id,)).fetchone()
         return json.loads(row["meta_json"] or "{}").get("manifest") if row else None
+
+    # -- run queue ---------------------------------------------------------
+    def enqueue_run(self, plan: dict, *, auto_score: bool, run_id: int | None = None) -> int:
+        with self.conn:
+            row = self.conn.execute(
+                "INSERT INTO run_queue(folder, subject, lora_count, auto_score, plan, run_id)"
+                " VALUES ('', '', ?, ?, ?, ?)",
+                (len(plan["grid"]["loras"]), auto_score, json.dumps(plan), run_id),
+            )
+            return int(row.lastrowid)
+
+    def queued_runs(self) -> list[sqlite3.Row]:
+        return list(self.conn.execute(
+            "SELECT q.id, q.folder, q.subject, q.lora_count, q.auto_score, q.status, q.error,"
+            " runs.name AS run_name, json_extract(q.plan, '$.grid.name') AS grid_name,"
+            " (SELECT group_concat(json_extract(value, '$.id'), ', ')"
+            " FROM json_each(q.plan, '$.grid.loras')) AS loras,"
+            " (SELECT group_concat(key, ', ') FROM json_each(q.plan, '$.scenarios')) AS scenarios"
+            " FROM run_queue q LEFT JOIN runs ON runs.id = q.run_id ORDER BY q.id"
+        ))
+
+    def next_queued_run(self) -> sqlite3.Row | None:
+        return self.conn.execute(
+            "SELECT * FROM run_queue WHERE status != 'done' ORDER BY id LIMIT 1"
+        ).fetchone()
+
+    def update_queued_run(
+        self, entry_id: int, status: str, *, run_id: int | None = None, error: str | None = None,
+    ) -> None:
+        with self.conn:
+            self.conn.execute(
+                "UPDATE run_queue SET status = ?, error = ?, run_id = COALESCE(?, run_id)"
+                " WHERE id = ?", (status, error, run_id, entry_id),
+            )
+
+    def remove_queued_run(self, entry_id: int) -> bool:
+        with self.conn:
+            return bool(self.conn.execute(
+                "DELETE FROM run_queue WHERE id = ? AND status != 'done'", (entry_id,),
+            ).rowcount)
 
     # -- jobs --------------------------------------------------------------
     def add_job(self, run_id: int, job_hash: str, job: Any, prompt: dict[str, Any]) -> int:

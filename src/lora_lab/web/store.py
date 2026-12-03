@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import os
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
 
-from ..config import Attribute, GridConfig, LoraEntry, Scenario, Subject
+from ..config import Attribute, GridConfig, LoraEntry, ProjectConfig, Scenario, Subject
 
 SCENARIO_HEADER = "# Edited in the lora-lab UI. Not committed.\n"
 SUBJECT_HEADER = "# Edited in the lora-lab setup UI. Not committed.\n"
@@ -174,10 +174,17 @@ def save_all_loras(root: Path, items: list[dict[str, Any]]) -> None:
     _write(local_path(root, "loras.all.yaml"), {"loras": items}, LORA_HEADER)
 
 
-def load_all_loras(root: Path) -> list[dict[str, Any]]:
-    data = _read(local_path(root, "loras.all.yaml"))
-    items = data.get("loras") or []
-    return [item for item in items if isinstance(item, dict)]
+def lora_catalog(project: ProjectConfig) -> list[dict[str, Any]]:
+    data = _read(project.root / "config" / "local" / "loras.all.yaml")
+    by_file = {item["file"]: item for item in (data.get("loras") or [])
+               if isinstance(item, dict) and isinstance(item.get("file"), str) and item["file"]}
+    for lora in project.grid.loras:
+        by_file.setdefault(lora.file, {}).update(lora.model_dump())
+    return list(by_file.values())
+
+
+def lora_folder(file: str) -> str:
+    return PurePosixPath(file.replace("\\", "/")).parent.as_posix()
 
 
 # -- grid -------------------------------------------------------------------

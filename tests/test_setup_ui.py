@@ -8,6 +8,7 @@ from PIL import Image
 
 from lora_lab.config import load_project
 from lora_lab.web.app import create_app
+from lora_lab.web.store import save_all_loras
 
 
 @pytest.fixture()
@@ -243,8 +244,8 @@ def test_lora_selection_and_grid(web) -> None:
             "pick_0": "on",
             "subject_0": "subject_a",
             "epoch_0": "10",
-            "subject_2": "subject_b",
-            "epoch_2": "10",
+            "subject_2": "subject_a",
+            "epoch_2": "14",
         },
         follow_redirects=False,
     )
@@ -252,6 +253,9 @@ def test_lora_selection_and_grid(web) -> None:
 
     loras = yaml.safe_load((local / "loras.yaml").read_text())["loras"]
     assert [item["id"] for item in loras] == ["a_ep10"]
+    catalog = yaml.safe_load((local / "loras.all.yaml").read_text())["loras"]
+    entry = next(item for item in catalog if item["id"] == "b_ep10")
+    assert (entry["subject"], entry["epoch"]) == ("subject_a", 14)
 
     grid = client.get("/setup/grid")
     assert grid.status_code == 200
@@ -274,6 +278,30 @@ def test_lora_selection_and_grid(web) -> None:
     assert saved["name"] == "test-grid"
     assert saved["loras_file"] == "config/local/loras.yaml"
     assert saved["strengths"] == [0.8, 1.0]
+
+    response = client.post("/run/queue/add", follow_redirects=False)
+    assert response.status_code == 303 and "ok=" in response.headers["location"]
+    page = client.get("/run").text
+    assert "test-grid · 1 LoRAs" in page
+    assert "LoRAs: a_ep10<br>Szenarien: still_life, landscape" in page
+
+
+def test_lora_rescan_keeps_saved_assignment_for_unselected_file(web, monkeypatch):
+    client, target, tmp_path = web
+    models = tmp_path / "models"
+    relative = "krea2/subject_b/weights.safetensors"
+    model = models / relative
+    model.parent.mkdir(parents=True)
+    model.touch()
+    monkeypatch.setenv("LORA_LAB_LORA_ROOT", str(models))
+    save_all_loras(target, [{"id": "weights", "file": relative,
+                             "subject": "subject_a", "epoch": 14}])
+
+    response = client.post("/loras/scan", follow_redirects=False)
+    assert response.status_code == 303 and "ok=" in response.headers["location"]
+    catalog = yaml.safe_load((target / "config/local/loras.all.yaml").read_text())["loras"]
+    assert len(catalog) == 1
+    assert (catalog[0]["subject"], catalog[0]["epoch"]) == ("subject_a", 14)
 
 
 def test_run_page(web) -> None:

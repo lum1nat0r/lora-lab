@@ -19,17 +19,19 @@
 <div class="cards">
   <div class="card"><div class="k">Renderjobs</div><div class="v">{{ plan.total }}</div>
     {% if plan.remaining is defined %}<div class="hint">{{ plan.remaining }} von {{ plan.total }} offen{% if not render_run %} (Vorschau){% endif %} · {{ plan.profile }}</div>{% endif %}</div>
-  <div class="card"><div class="k">LoRAs</div><div class="v">{{ loras }}</div>
-    <a href="/loras">ändern →</a></div>
-  <div class="card"><div class="k">Szenarien</div><div class="v">{{ scenarios }}</div>
-    <a href="/setup/grid">ändern →</a></div>
+  <div class="card"><div class="k">LoRAs</div><div class="v">{{ plan.loras | length }}</div>
+    {% if plan.loras %}<details><summary>Auswahl anzeigen</summary>{{ plan.loras | map(attribute='id') | join(', ') }}</details>{% endif %}
+    <a href="/loras">{{ 'Aktuelle Auswahl ändern' if render_run else 'Auswahl ändern' }} →</a></div>
+  <div class="card"><div class="k">Szenarien</div><div class="v">{{ plan.scenarios | length }}</div>
+    {% if plan.scenarios %}<details><summary>Auswahl anzeigen</summary>{{ plan.scenarios | map(attribute='id') | join(', ') }}</details>{% endif %}
+    <a href="/setup/grid">{{ 'Aktuelle Auswahl ändern' if render_run else 'Auswahl ändern' }} →</a></div>
   <div class="card"><div class="k">Referenzen</div>
     <div class="v">{{ refs_ok }}/{{ refs_total }}</div>
     <a href="/setup">pflegen →</a></div>
 </div>
 
-{% if not loras %}<div class="flash err">Keine LoRAs gewählt — <a href="/loras">jetzt auswählen</a>.</div>{% endif %}
-{% if not scenarios %}<div class="flash err">Keine Szenarien im Grid — <a href="/setup">Szenarien anlegen</a>.</div>{% endif %}
+{% if not plan.error and not plan.loras %}<div class="flash err">Keine LoRAs im Renderplan — <a href="/loras">LoRAs auswählen</a>.</div>{% endif %}
+{% if not plan.error and not plan.scenarios %}<div class="flash err">Keine Szenarien im Renderplan — <a href="/setup/grid">Szenarien auswählen</a>.</div>{% endif %}
 {% if not vlm %}<div class="flash">Kein VLM konfiguriert: Adhärenz wird nicht bewertet. Konfiguriere ihn unter
   <a href="/setup#vlm-settings">Setup → VLM-Judge</a> oder über <code>VLM_JUDGE_URL</code> / <code>VLM_JUDGE_MODEL</code>.</div>{% endif %}
 {% if not identity %}<div class="flash">Identitäts-Scoring ist nicht verfügbar: die ONNX-Modelle
@@ -49,12 +51,55 @@
     </button>
   </form>
   {% endif %}
-  <form method="post" action="/run/stop{% if render_run %}?render_run={{ render_run|urlencode }}{% endif %}">
-    <button class="danger" type="submit" id="run-stop" {% if not snapshot.running %}disabled{% endif %}>Pausieren</button>
-  </form>
   <a class="button" href="/report">Zum Report →</a>
 </div>
 <p class="hint">Der Smoke-Test nutzt je LoRA/Epoche dasselbe erste Szenario und denselben Seed und nimmt die Stärke am nächsten zu 1. Bereits gerenderte Jobs werden wiederverwendet. Beim Pausieren darf ein bereits rechnender ComfyUI-Prompt fertig werden.</p>
+
+<h2 id="queue">Warteschlange</h2>
+{% if plan.total %}
+<form method="post" action="/run/queue/add" class="actions">
+  <input type="hidden" name="render_run" value="{{ render_run or '' }}">
+  <button type="submit">Renderplan zur Warteschlange hinzufügen</button>
+  <label class="inline-check"><input type="checkbox" name="auto_score" value="1"> Nach dem Rendern scoren</label>
+</form>
+<p class="hint">Verwendet dieselbe LoRA- und Szenario-Auswahl wie „Grid fortsetzen“. Änderungen am Grid verändern keine bereits eingereihten Pläne.</p>
+{% endif %}
+
+{% if queue %}
+<table>
+  <thead><tr><th>Nr.</th><th>Renderplan</th><th>Scoring</th><th>Status</th><th>Aktion</th></tr></thead>
+  <tbody>
+  {% for entry in queue %}
+  <tr id="queue-entry-{{ entry.id }}">
+    <td>{{ entry.id }}</td>
+    <td>
+      <details>
+        <summary>{{ entry.run_name or entry.grid_name }} · {{ entry.lora_count }} LoRAs</summary>
+        <div class="hint">LoRAs: {{ entry.loras }}<br>Szenarien: {{ entry.scenarios }}</div>
+      </details>
+    </td>
+    <td>{{ 'Ja' if entry.auto_score else 'Nein' }}</td>
+    <td><span data-queue-status>{{ entry.label }}</span><div class="hint" data-queue-error>{{ entry.error or '' }}</div></td>
+    <td>
+      {% if entry.status != 'done' %}
+      <form method="post" action="/run/queue/{{ entry.id }}/remove{% if render_run %}?render_run={{ render_run|urlencode }}{% endif %}">
+        <button type="submit" class="btn-sm" data-run-button {% if snapshot.running %}disabled{% endif %}>Entfernen</button>
+      </form>
+      {% elif entry.run_name %}
+      <a href="/report?run={{ entry.run_name|urlencode }}">Report</a>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% if queue_open %}
+<form method="post" class="actions" action="/run/queue/start{% if render_run %}?render_run={{ render_run|urlencode }}{% endif %}">
+  <button class="primary" type="submit" data-run-button {% if snapshot.running %}disabled{% endif %}>Warteschlange starten / fortsetzen</button>
+</form>
+<p class="hint">Die Runs laufen in Listenreihenfolge. Nach einem Fehler oder Neustart hier fortsetzen. Einen defekten Eintrag kannst du entfernen, ohne bereits erzeugte Ergebnisse zu löschen.</p>
+{% endif %}
 
 <div id="run-live" data-finished-at="{{ snapshot.finished_at or '' }}">
   <h2>Fortschritt</h2>
@@ -62,11 +107,16 @@
             {% if not snapshot.running or snapshot.progress.total %}value="{{ snapshot.progress.done }}"{% endif %}></progress>
   <p class="muted" id="run-label" role="status">
     {% if snapshot.kind %}
-      {{ 'Scoring' if snapshot.kind == 'score' else 'Generierung' }} ·
+      {% if snapshot.queue_id %}Queue #{{ snapshot.queue_id }} · {% endif %}
+      {{ 'Scoring' if snapshot.kind == 'score' or snapshot.phase == 'scoring'
+         else 'Warteschlange' if snapshot.kind == 'queue' and not snapshot.phase else 'Generierung' }} ·
       {{ snapshot.error if snapshot.error else ('läuft' if snapshot.running else 'abgeschlossen') }} ·
       {{ snapshot.progress.done }}/{{ snapshot.progress.total }} bearbeitet
     {% else %}Kein Lauf gestartet.{% endif %}
   </p>
+  <form method="post" action="/run/stop{% if render_run %}?render_run={{ render_run|urlencode }}{% endif %}">
+    <button class="danger" type="submit" id="run-stop" {% if not snapshot.running %}disabled{% endif %}>Pausieren</button>
+  </form>
   <details>
     <summary>Protokoll</summary>
     <pre class="log" id="run-log">{{ snapshot.log | join('\n') }}</pre>

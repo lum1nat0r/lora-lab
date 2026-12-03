@@ -14,7 +14,8 @@ from ..config import LoraEntry
 from ..discover import discover_loras
 from .store import (
     ConfigError,
-    load_all_loras,
+    lora_catalog,
+    lora_folder,
     save_all_loras,
     save_grid,
     save_loras,
@@ -37,40 +38,25 @@ def _flash(url: str, *, ok: str | None = None, err: str | None = None) -> Redire
     return RedirectResponse(url + ("?" + urlencode(params) if params else ""), status_code=303)
 
 
-def _all_items(state) -> list[dict]:
-    items = load_all_loras(state.root)
-    if items:
-        return items
-    return [
-        {
-            "id": lora.id,
-            "subject": lora.subject,
-            "file": lora.file,
-            "epoch": lora.epoch,
-        }
-        for lora in state.project.grid.loras
-    ]
-
-
 @router.get("/loras", response_class=HTMLResponse)
 def loras_page(request: Request) -> HTMLResponse:
     state = _state(request)
     project = state.project
-    items = _all_items(state)
-    selected = {lora.id for lora in project.grid.loras}
+    items = lora_catalog(project)
+    selected = {lora.file for lora in project.grid.loras}
     subjects = sorted(project.subjects)
     grouped: dict[str, list[dict]] = {}
     by_folder: dict[str, list[dict]] = {}
     for index, item in enumerate(items):
-        rel = str(item.get("file") or "")
+        rel = item["file"].replace("\\", "/")
         parts = [p for p in rel.split("/") if p]
-        folder = "/".join(parts[:-1]) if len(parts) > 1 else "(root)"
+        folder = lora_folder(rel)
         family = parts[0] if len(parts) > 1 else "(root)"
         item["index"] = index
         item["folder"] = folder
         item["family"] = family
         item["filename"] = parts[-1] if parts else rel
-        item["selected"] = item.get("id") in selected
+        item["selected"] = item["file"] in selected
         grouped.setdefault(str(item.get("subject") or "?"), []).append(item)
         by_folder.setdefault(folder, []).append(item)
 
@@ -135,15 +121,17 @@ async def loras_scan(request: Request) -> RedirectResponse:
             err=f"no LoRAs matched a subject under {path} — add subjects first",
         )
 
-    # keep the current selection when re-scanning
-    selected_ids = {lora.id for lora in state.project.grid.loras}
-    items = []
+    # Keep saved assignments and epochs for files still found by the scan.
+    project = state.project
+    previous = {item["file"]: item for item in lora_catalog(project)}
     for item in found:
-        item["selected"] = item["id"] in selected_ids
-        items.append(item)
-    save_all_loras(state.root, items)
+        old = previous.get(item["file"], {})
+        subject = old.get("subject")
+        if isinstance(subject, str) and subject in project.subjects:
+            item.update(subject=subject, epoch=old.get("epoch", item["epoch"]))
+    save_all_loras(state.root, found)
 
-    message = f"{len(items)} LoRAs found under {path}"
+    message = f"{len(found)} LoRAs found under {path}"
     if skipped:
         message += f", {len(skipped)} skipped (no matching subject)"
     return _flash("/loras", ok=message)
@@ -153,34 +141,32 @@ async def loras_scan(request: Request) -> RedirectResponse:
 async def loras_save(request: Request) -> RedirectResponse:
     state = _state(request)
     form = await request.form()
-    items = _all_items(state)
+    project = state.project
+    items = lora_catalog(project)
     picked: list[LoraEntry] = []
 
     try:
         for index, item in enumerate(items):
-            if not form.get(f"pick_{index}"):
+            selected = bool(form.get(f"pick_{index}"))
+            subject_key, epoch_key = f"subject_{index}", f"epoch_{index}"
+            if not selected and subject_key not in form and epoch_key not in form:
                 continue
-            subject = str(form.get(f"subject_{index}", item.get("subject", ""))).strip()
-            epoch_raw = str(form.get(f"epoch_{index}", item.get("epoch", 0))).strip() or "0"
+            subject = str(form.get(subject_key, item.get("subject", ""))).strip()
+            if subject not in project.subjects:
+                raise ConfigError(f"{item.get('id')}: unknown subject")
+            epoch_raw = str(form.get(epoch_key, item.get("epoch") or 0)).strip() or "0"
             try:
                 epoch = int(epoch_raw)
             except ValueError as exc:
                 raise ConfigError(f"{item.get('id')}: epoch is not a number") from exc
-            picked.append(
-                LoraEntry(
-                    id=str(item.get("id")),
-                    subject=subject,
-                    file=str(item.get("file")),
-                    epoch=epoch,
-                )
-            )
+            item.update(subject=subject, epoch=epoch)
+            if selected:
+                picked.append(LoraEntry.model_validate(item))
         save_loras(state.root, picked)
+        save_all_loras(state.root, items)
 
-        grid = state.project.grid
-        data = grid.model_dump()
-        data["loras"] = []
-        data["loras_file"] = "config/local/loras.yaml"
-        save_grid(state.root, type(grid)(**data))
+        grid = project.grid.model_copy(update={"loras": [], "loras_file": "config/local/loras.yaml"})
+        save_grid(state.root, grid)
         state.reload()
     except (ConfigError, ValueError) as exc:
         return _flash("/loras", err=str(exc))

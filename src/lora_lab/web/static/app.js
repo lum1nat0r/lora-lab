@@ -239,7 +239,9 @@ async function pollRun() {
       else bar.value = done;
     }
     if (label) {
-      const kind = data.kind === "score" ? "Scoring" : "Generierung";
+      const phase = data.kind === "score" || data.phase === "scoring" ? "Scoring" :
+        data.kind === "queue" && !data.phase ? "Warteschlange" : "Generierung";
+      const kind = data.queue_id ? `Queue #${data.queue_id} · ${phase}` : phase;
       const status = data.error || (data.running ? "läuft" : "abgeschlossen");
       const count = `${done}/${total || (data.running ? "?" : "0")}`;
       const text = data.kind ? `${kind} · ${status} · ${count} bearbeitet` : "Kein Lauf gestartet.";
@@ -248,6 +250,13 @@ async function pollRun() {
     if (log) {
       log.textContent = (data.log || []).join("\n");
       log.scrollTop = log.scrollHeight;
+    }
+    for (const entry of data.queue || []) {
+      const row = document.getElementById(`queue-entry-${entry.id}`);
+      if (row) {
+        row.querySelector("[data-queue-status]").textContent = entry.label;
+        row.querySelector("[data-queue-error]").textContent = entry.error || "";
+      }
     }
     document.querySelectorAll("[data-run-button]").forEach((button) => {
       button.disabled = data.running;

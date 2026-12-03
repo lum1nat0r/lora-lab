@@ -57,7 +57,7 @@ Most of the setup no longer needs a terminal. Open `http://<host>:8199/`:
 |---|---|
 | **Setup** | create/edit scenarios (prompt + attribute checklist), create subjects, import a scenario pack, manage reference images |
 | **LoRAs** | scan `models/loras`, pick candidates, assign them to a subject, set epochs |
-| **Run** | smoke-test the selected candidates, continue a grid, score completed jobs and watch live progress |
+| **Run** | smoke-test, continue or queue a render plan, score completed jobs and watch live progress |
 | **Report** | ranking, scenario matrix, strength/epoch curves, paired A-vs-B comparison |
 | **Gold-Set** | label images by hand (attributes + defects) to calibrate the VLM judge |
 | **Blind-A/B** | vote between two anonymous images of the same scenario and seed; Bradley-Terry standings |
@@ -68,6 +68,15 @@ fortsetzen** for the remaining cells. Choose a saved plan to continue its
 frozen grid after editing the current configuration. In each scoring group,
 **Fehlende Scores dieses Runs berechnen** fills only missing, incomplete or
 outdated scores for that run's completed jobs.
+
+Choose candidates on **LoRAs** and scenarios under **Setup → Grid**. On
+**Run**, **Renderplan zur Warteschlange hinzufügen** queues the same plan as
+**Grid fortsetzen**, whether it's the current grid or a saved render plan.
+Changes to the selection do not affect entries already queued. **Nach dem
+Rendern scoren** fills missing scores for that run before the next one starts.
+The queue is stored in SQLite. After a pause, error, or app restart, use
+**Warteschlange starten / fortsetzen**. Completed renders and existing scores
+are reused. Removing an unfinished entry leaves its results intact.
 
 Reference images are uploaded in the browser into a folder per subject; the
 built-in folder browser picks existing dataset folders instead. Existing
