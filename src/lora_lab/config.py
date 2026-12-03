@@ -312,7 +312,9 @@ def load_project(root: Path, *, use_local: bool = True) -> ProjectConfig:
     grid, removed_scenarios = _prune_scenarios(cfg_dir, grid, set(scenarios), use_local)
 
     if not grid.loras:
-        raise ValueError("grid.loras is empty — add entries or point loras_file at a file")
+        # An empty grid is legitimate: the LoRA folder moved/was emptied and the
+        # UI has to stay usable so the entries can be restored there.
+        logger.warning("grid.loras is empty — add entries or point loras_file at a file")
 
     for lora in grid.loras:
         if lora.subject not in subjects:

@@ -385,3 +385,50 @@ def test_grid_conditions_and_vlm_settings(web, monkeypatch) -> None:
     assert client.app.state.lora.project.vlm_model == "qwen2.5-vl:7b"
 
 
+
+
+def test_empty_lora_list_keeps_setup_usable(root: Path, tmp_path: Path) -> None:
+    """A moved/emptied LoRA folder must not break Setup (load_project used to raise)."""
+    target = tmp_path / "project"
+    shutil.copytree(
+        root / "config", target / "config", ignore=shutil.ignore_patterns("local")
+    )
+    shutil.copytree(root / "workflows", target / "workflows")
+    local = target / "config" / "local"
+    local.mkdir()
+    (local / "loras.yaml").write_text("loras: []\n", encoding="utf-8")
+
+    def reload():
+        project = load_project(target)
+        project.data_dir = tmp_path / "data"
+        project.db_path = tmp_path / "data" / "db.sqlite"
+        project.data_dir.mkdir(parents=True, exist_ok=True)
+        return project
+
+    project = reload()
+    assert project.grid.loras == []
+    client = TestClient(create_app(project, reload_fn=reload))
+
+    page = client.get("/setup")
+    assert page.status_code == 200
+
+    created = client.post(
+        "/setup/subjects/save",
+        data={
+            "is_new": "true",
+            "id": "subject_new",
+            "trigger": "subjn",
+            "ref_dir": str(tmp_path / "refs" / "subject_new"),
+            "train_dir": "",
+        },
+        follow_redirects=False,
+    )
+    assert created.status_code == 303
+    assert "err=" not in created.headers["location"]
+
+    deleted = client.post(
+        "/setup/subjects/subject_a/delete",
+        follow_redirects=False,
+    )
+    assert deleted.status_code == 303
+    assert "err=" not in deleted.headers["location"]
