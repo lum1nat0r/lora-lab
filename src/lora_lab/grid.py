@@ -97,6 +97,15 @@ def expand(
     return jobs
 
 
+def smoke_jobs(jobs: Iterable[Job]) -> list[Job]:
+    """One common scenario/seed per candidate, favoring normal renders near strength 1."""
+    picked: dict[tuple[str, str, int], Job] = {}
+    for job in sorted(jobs, key=lambda j: (j.condition != "lora", j.scenario, j.seed,
+                                           abs(j.strength - 1), j.strength)):
+        picked.setdefault((job.subject, job.lora_id, job.epoch), job)
+    return list(picked.values())
+
+
 def summary(jobs: Iterable[Job]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for job in jobs:

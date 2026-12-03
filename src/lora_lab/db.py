@@ -267,6 +267,18 @@ class Store:
             ).fetchone()
         return str(row["status"]) if row else None
 
+    def completed_render_hashes(self) -> set[str]:
+        return {row[0] for row in self.conn.execute(
+            "SELECT DISTINCT job_hash FROM jobs WHERE status = 'done'"
+            " AND EXISTS (SELECT 1 FROM images WHERE images.job_id = jobs.id)"
+        )}
+
+    def frozen_runs(self) -> list[sqlite3.Row]:
+        return list(self.conn.execute(
+            "SELECT id, name, profile FROM runs WHERE json_type(meta_json, '$.manifest') = 'object'"
+            " ORDER BY id DESC"
+        ))
+
     def reuse_completed_job(
         self, run_id: int, job_hash: str, job: Any, prompt: dict[str, Any]
     ) -> bool:
@@ -439,8 +451,11 @@ class Store:
         subject: str | None = None,
         profile: str | None = None,
         condition: str | None = None,
+        completed_only: bool = False,
     ) -> list[sqlite3.Row]:
         clauses, params = [], []
+        if completed_only or job_ids is not None:
+            clauses.append("jobs.status = 'done'")
         if image_ids is not None:
             clauses.append("images.id IN (?, ?)")
             params.extend(image_ids)
@@ -448,7 +463,7 @@ class Store:
             ids = list(job_ids)
             if not ids:
                 return []
-            clauses.extend(("jobs.status = 'done'", f"jobs.id IN ({','.join('?' for _ in ids)})"))
+            clauses.append(f"jobs.id IN ({','.join('?' for _ in ids)})")
             params.extend(ids)
         for column, value in (
             ("jobs.run_id", run_id),

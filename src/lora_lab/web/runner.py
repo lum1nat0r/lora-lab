@@ -9,11 +9,25 @@ from collections import deque
 from typing import Any
 
 from ..comfy.client import ComfyClient
-from ..config import load_project
+from ..config import ProjectConfig
 from ..db import Store
-from ..experiment import load_api, manifest
-from ..grid import expand
-from ..runner import run_jobs
+from ..experiment import fingerprint, load_api, manifest, run_project
+from ..grid import Job, expand, smoke_jobs
+from ..runner import build_prompt, run_jobs
+
+
+def frozen_render(project: ProjectConfig, store: Store, name: str) -> tuple[ProjectConfig, dict, int]:
+    row = store.run_by_name(name)
+    snapshot = store.run_manifest(row["id"]) if row else None
+    if snapshot is None:
+        raise ValueError(f"Kein gespeicherter Renderplan für '{name}'.")
+    if snapshot.get("comfy_backend") != fingerprint(project.comfyui_url.rstrip("/")):
+        raise ValueError("Dieser Run gehört zu einer anderen ComfyUI-Adresse.")
+    return run_project(project, snapshot), snapshot["workflow"], row["id"]
+
+
+def remaining_renders(project: ProjectConfig, jobs: list[Job], api: dict, completed: set[str]) -> int:
+    return sum(build_prompt(job, project, api)[1] not in completed for job in jobs)
 
 
 class Cancelled(Exception):
@@ -94,19 +108,20 @@ class RunManager:
         }
 
     # -- jobs --------------------------------------------------------------
-    def generate(self, limit: int | None = None) -> None:
-        project = load_project(self.state.root)
-        jobs = expand(project.grid, project.scenario_list(), project.subjects)
-        if limit:
-            jobs = jobs[:limit]
-        self.progress["total"] = len(jobs)
-        self._append(f"generating {len(jobs)} images via {project.comfyui_url}")
-
-        store = Store(project.db_path)
-        client = ComfyClient(project.comfyui_url)
-        try:
-            _, api = load_api(project, client.object_info())
-            run_id = store.open_experiment(project.grid.name, manifest(project, api))
+    def generate(self, mode: str = "resume", render_run: str | None = None) -> None:
+        project = self.state.project
+        with Store(project.db_path) as store, ComfyClient(project.comfyui_url) as client:
+            if render_run:
+                project, api, run_id = frozen_render(project, store, render_run)
+            else:
+                _, api = load_api(project, client.object_info())
+                run_id = store.open_experiment(project.grid.name, manifest(project, api))
+            jobs = expand(project.grid, project.scenario_list(), project.subjects)
+            if mode == "smoke":
+                jobs = smoke_jobs(jobs)
+            self.progress["total"] = len(jobs)
+            remaining = remaining_renders(project, jobs, api, store.completed_render_hashes())
+            self._append(f"{remaining}/{len(jobs)} Renderjobs offen · {project.grid.profile}")
 
             def on_progress(message: str) -> None:
                 self.log.append(message)
@@ -129,9 +144,6 @@ class RunManager:
             self._append(
                 f"finished: {stats.done} done · {stats.skipped} skipped · {stats.failed} failed"
             )
-        finally:
-            client.close()
-            store.close()
 
     def score(
         self,
@@ -145,6 +157,7 @@ class RunManager:
         subject: str | None = None,
         profile: str | None = None,
         condition: str | None = None,
+        completed_only: bool = False,
     ) -> None:
         from ..scorers.run import score_selection
 
@@ -161,7 +174,7 @@ class RunManager:
         try:
             rows = store.images_for_run(
                 run_id, lora_id=lora_id, epoch=epoch, strength=strength, job_ids=job_ids,
-                subject=subject, profile=profile, condition=condition,
+                subject=subject, profile=profile, condition=condition, completed_only=completed_only,
             )
             if job_ids is not None and {row["job_id"] for row in rows} != set(job_ids):
                 raise ValueError("Mindestens ein Job ist nicht abgeschlossen oder hat keine Bilder.")

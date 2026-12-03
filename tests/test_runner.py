@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from io import BytesIO
 
 import httpx
@@ -9,7 +10,7 @@ from lora_lab.comfy.client import ComfyClient, ComfyUnavailable
 from lora_lab.db import Store
 from lora_lab.experiment import load_api, manifest
 from lora_lab.grid import expand
-from lora_lab.runner import run_jobs
+from lora_lab.runner import build_prompt, run_jobs
 
 
 @pytest.fixture
@@ -22,6 +23,17 @@ def rendering(project, tmp_path):
     with Store(project.db_path) as store:
         run = store.open_experiment("render", manifest(project, api))
     return project, api, job, run
+
+
+def test_render_job_keys_keep_equal_prompts_in_distinct_cells(rendering):
+    project, api, job, _ = rendering
+    project = project.model_copy(deep=True)
+    project.scenarios[job.scenario].prompt = "A quiet landscape."
+    normal, normal_key = build_prompt(job, project, api)
+    control, control_key = build_prompt(replace(job, condition="no_trigger"), project, api)
+    bindings = project.grid.bindings
+    assert normal[str(bindings.positive.id)] == control[str(bindings.positive.id)]
+    assert normal_key != control_key
 
 
 def _image():

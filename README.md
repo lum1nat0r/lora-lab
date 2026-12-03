@@ -57,11 +57,17 @@ Most of the setup no longer needs a terminal. Open `http://<host>:8199/`:
 |---|---|
 | **Setup** | create/edit scenarios (prompt + attribute checklist), create subjects, import a scenario pack, manage reference images |
 | **LoRAs** | scan `models/loras`, pick candidates, assign them to a subject, set epochs |
-| **Run** | start generation, select completed jobs to score, and watch live progress and the log |
+| **Run** | smoke-test the selected candidates, continue a grid, score completed jobs and watch live progress |
 | **Report** | ranking, scenario matrix, strength/epoch curves, paired A-vs-B comparison |
 | **Gold-Set** | label images by hand (attributes + defects) to calibrate the VLM judge |
 | **Blind-A/B** | vote between two anonymous images of the same scenario and seed; Bradley-Terry standings |
 | **Fizgig ↗** | opens the Fizgig trainer UI in a new tab; set its address with `FIZGIG_URL` (default `http://localhost`) |
+
+Use **Smoke-Test** for one comparable render per candidate, then **Grid
+fortsetzen** for the remaining cells. Choose a saved plan to continue its
+frozen grid after editing the current configuration. In each scoring group,
+**Fehlende Scores dieses Runs berechnen** fills only missing, incomplete or
+outdated scores for that run's completed jobs.
 
 Reference images are uploaded in the browser into a folder per subject; the
 built-in folder browser picks existing dataset folders instead. Existing

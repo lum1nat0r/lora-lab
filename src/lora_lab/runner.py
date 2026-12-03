@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import time
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -23,6 +23,7 @@ from .comfy.workflow import (
 )
 from .config import ProjectConfig
 from .db import Store
+from .experiment import fingerprint
 from .grid import Job
 
 
@@ -75,7 +76,8 @@ def build_prompt(
         required.discard(str(bindings.lora_node))
     validate_prompt(prompt, required)
 
-    return prompt, prompt_hash(prompt, bindings)
+    # Keep distinct experiment cells even when two scenarios render identical prompts.
+    return prompt, fingerprint((project.comfyui_url.rstrip("/"), prompt_hash(prompt, bindings), asdict(job)))
 
 
 def run_jobs(

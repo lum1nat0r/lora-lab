@@ -432,8 +432,11 @@ def _generate(project: ProjectConfig, args: argparse.Namespace) -> int:
                 client.ping()
                 object_info = client.object_info()
             _, api = load_api(project, object_info)
+            if args.limit is not None and args.limit < 0:
+                raise ValueError("--limit must be zero or positive")
+            limit = args.limit or None
             if args.dry_run:
-                for job in jobs[:args.limit]:
+                for job in jobs[:limit]:
                     _, job_hash = build_prompt(job, project, api)
                     progress(f"plan  {job.label()}  {job_hash[:10]}")
                 return 0
@@ -442,7 +445,7 @@ def _generate(project: ProjectConfig, args: argparse.Namespace) -> int:
                     run_name, manifest(project, api), explicit=args.run_name is not None,
                 )
                 stats = run_jobs(
-                    project, store, jobs, client, run_id=run_id, limit=args.limit,
+                    project, store, jobs, client, run_id=run_id, limit=limit,
                     on_progress=progress, api=api,
                 )
     except (ComfyError, WorkflowError, ValueError) as exc:

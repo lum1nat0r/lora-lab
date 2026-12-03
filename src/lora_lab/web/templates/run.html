@@ -3,13 +3,22 @@
 {% block content %}
 <h2>Lauf</h2>
 
-{% if plan.error %}
-<div class="flash err">{{ plan.error }}</div>
-{% endif %}
+<form method="get" action="/run" class="actions">
+  <label for="render-run">Renderplan</label>
+  <select id="render-run" name="render_run">
+    <option value="">Aktuelles Grid</option>
+    {% for run in render_runs %}
+    <option value="{{ run.name }}" {% if render_run == run.name %}selected{% endif %}>{{ run.name }} · {{ run.profile }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit" class="btn-sm">Plan anzeigen</button>
+</form>
+{% if plan.error %}<div class="flash err">{{ plan.error }}</div>{% endif %}
+{% if plan.warning %}<div class="flash">{{ plan.warning }}</div>{% endif %}
 
 <div class="cards">
-  <div class="card"><div class="k">Bilder</div><div class="v">{{ plan.total }}</div>
-    <div class="hint">≈ {{ plan.minutes }} min bei 15 s/Bild</div></div>
+  <div class="card"><div class="k">Renderjobs</div><div class="v">{{ plan.total }}</div>
+    {% if plan.remaining is defined %}<div class="hint">{{ plan.remaining }} von {{ plan.total }} offen{% if not render_run %} (Vorschau){% endif %} · {{ plan.profile }}</div>{% endif %}</div>
   <div class="card"><div class="k">LoRAs</div><div class="v">{{ loras }}</div>
     <a href="/loras">ändern →</a></div>
   <div class="card"><div class="k">Szenarien</div><div class="v">{{ scenarios }}</div>
@@ -27,19 +36,25 @@
   fehlen im Container. Face-Count und Qualität laufen trotzdem.</div>{% endif %}
 {% if refs_ok < 1 %}<div class="flash">Für Identität braucht mindestens ein Subjekt Referenzbilder.</div>{% endif %}
 
-<h2>Starten</h2>
+<h2>Generieren</h2>
 <div class="actions">
-  <form method="post" action="/run/generate" style="display:flex;gap:8px;align-items:center">
-    <input name="limit" value="{{ default_limit }}" style="width:90px" title="0 = alles">
-    <button class="primary" type="submit" data-run-button {% if snapshot.running %}disabled{% endif %}>Generieren</button>
+  {% if plan.total %}
+  <form method="post" action="/run/generate" class="actions">
+    <input type="hidden" name="render_run" value="{{ render_run or '' }}">
+    <button type="submit" name="mode" value="smoke" data-run-button {% if snapshot.running %}disabled{% endif %}>
+      Smoke-Test · {{ plan.smoke_total }} Einstellungen{% if plan.smoke_remaining is defined %}, {{ plan.smoke_remaining }} offen{% endif %}
+    </button>
+    <button class="primary" type="submit" name="mode" value="resume" data-run-button {% if snapshot.running %}disabled{% endif %}>
+      Grid fortsetzen{% if plan.remaining is defined %} · {{ plan.remaining }} offen{% endif %}
+    </button>
   </form>
-  <form method="post" action="/run/stop">
+  {% endif %}
+  <form method="post" action="/run/stop{% if render_run %}?render_run={{ render_run|urlencode }}{% endif %}">
     <button class="danger" type="submit" id="run-stop" {% if not snapshot.running %}disabled{% endif %}>Pausieren</button>
   </form>
   <a class="button" href="/report">Zum Report →</a>
 </div>
-<p class="hint">Der Limit-Wert begrenzt nur diesen Start (Smoke-Test). Leer lassen oder 0
-  rendert das ganze Grid. Beim Pausieren kann ein bereits rechnender ComfyUI-Prompt fertig werden.</p>
+<p class="hint">Der Smoke-Test nutzt je LoRA/Epoche dasselbe erste Szenario und denselben Seed und nimmt die Stärke am nächsten zu 1. Bereits gerenderte Jobs werden wiederverwendet. Beim Pausieren darf ein bereits rechnender ComfyUI-Prompt fertig werden.</p>
 
 <div id="run-live" data-finished-at="{{ snapshot.finished_at or '' }}">
   <h2>Fortschritt</h2>
@@ -60,13 +75,17 @@
 
 <h2 id="scoring">Abgeschlossene Jobs bewerten</h2>
 {% if completed %}
-<p class="hint">Wähle die Jobs aus, deren Bilder du bewerten möchtest. Standardmäßig werden nur fehlende Scores berechnet.</p>
+<p class="hint">Wähle einzelne Jobs oder berechne fehlende Scores für einen ganzen Run. Passende vorhandene Scores bleiben erhalten.</p>
 <form method="post" action="/run/score">
+  <input type="hidden" name="render_run" value="{{ render_run or '' }}">
   <fieldset class="score-selection" data-run-button {% if snapshot.running %}disabled{% endif %}>
     {% for run_name, jobs in completed.items() %}
     <details class="card" {% if loop.first %}open{% endif %}>
       <summary>{{ run_name }} · {{ jobs|length }} Jobs</summary>
-      <p><button type="button" class="btn-sm" data-select-jobs>Alle Jobs dieses Runs auswählen</button></p>
+      <div class="actions">
+        <button type="submit" class="btn-sm" name="missing_run" value="{{ run_name }}">Fehlende Scores dieses Runs berechnen</button>
+        <button type="button" class="btn-sm" data-select-jobs>Alle Jobs dieses Runs auswählen</button>
+      </div>
       <table>
         <thead><tr><th>Auswahl</th><th>LoRA / Subjekt</th><th>Szenario</th><th>Bilder mit Scores</th></tr></thead>
         <tbody>

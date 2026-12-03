@@ -1,12 +1,14 @@
 from pathlib import Path
 from threading import Event
 
+import httpx
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from lora_lab.comfy.client import ComfyClient
 from lora_lab.config import load_project
 from lora_lab.db import Store
-from lora_lab.grid import Job
+from lora_lab.grid import Job, expand
 from lora_lab.scorers.defects import HealthScorer
 from lora_lab.scorers.run import score_run
 from lora_lab.web.app import create_app
@@ -225,3 +227,97 @@ def test_score_selected_completed_jobs(root, tmp_path, monkeypatch) -> None:
     client.post("/run/score", data={**selected, "force": "1"})
     assert finish()["error"] is None
     assert started.is_set()
+
+
+def test_score_missing_shortcut_is_scoped_to_completed_jobs(root, tmp_path, monkeypatch):
+    project = _seed(root, tmp_path, scored=False)
+    project.vlm_url = None
+    monkeypatch.delenv("VLM_JUDGE_URL", raising=False)
+    monkeypatch.setattr("lora_lab.scorers.run.build_default_scorers",
+                        lambda *_args, **_kwargs: ([HealthScorer()], None))
+    with Store(project.db_path) as store:
+        run = store.run_by_name("smoke")["id"]
+        rows = store.images_for_run(run)
+        already, missing, _, failed = [row["id"] for row in rows]
+        score_run(project, store, [HealthScorer()], job_ids=[rows[0]["job_id"]])
+        store.set_status(rows[-1]["job_id"], "failed")
+        other = store.upsert_run("other", "hash", "fast", {})
+        job = Job("subject_a", "other", 1, 1, "landscape", 1)
+        other_job = store.add_job(other, "different", job, {})
+        store.add_image(other_job, 0, "frame.png", "", "output", rows[0]["path"], None, 1, 1, 1)
+        store.set_status(other_job, "done")
+
+    app = create_app(project)
+    client = TestClient(app)
+    assert 'name="missing_run" value="smoke"' in client.get("/run").text
+    assert "err=" in client.post("/run/score", data={"missing_run": "unknown"},
+                                 follow_redirects=False).headers["location"]
+    # The per-run shortcut ignores manual selections and the force checkbox.
+    client.post("/run/score", data={"missing_run": "smoke", "force": "1", "job_id": str(other_job)})
+    app.state.lora.runner._thread.join(timeout=5)
+    status = client.get("/api/run").json()
+    assert status["error"] is None and not status["running"]
+    assert sum(line.startswith("skip (already scored)") for line in status["log"]) == 1
+    with Store(project.db_path) as store:
+        scores = {row["id"]: row["quality"] for row in store.scored_images()}
+    assert scores[already] is not None and scores[missing] is not None
+    assert scores[failed] is None and scores[max(scores)] is None
+
+
+def test_smoke_and_resume_render_plan(root, tmp_path, monkeypatch):
+    project = _seed(root, tmp_path, scored=False)
+    project.comfy_output_dir = None
+    project.grid.name = "new-render"
+    project.grid.scenarios = [next(iter(project.scenarios))]
+    project.grid.seeds = [11, 22]
+    project.grid.conditions = ["lora"]
+    project.grid.strengths = [0.8, 1.0]
+    planned = expand(project.grid, project.scenario_list(), project.subjects)
+    submissions = []
+    png = next(project.data_dir.rglob("*.png")).read_bytes()
+
+    def reply(request):
+        path = request.url.path
+        if path == "/object_info":
+            return httpx.Response(200, json={})
+        if path == "/prompt":
+            pid = str(len(submissions) + 1)
+            submissions.append(pid)
+            return httpx.Response(200, json={"prompt_id": pid})
+        if path.startswith("/history/"):
+            pid = path.rsplit("/", 1)[1]
+            return httpx.Response(200, json={pid: {"outputs": {"9": {"images": [{"filename": "frame.png"}]}}}})
+        if path == "/view":
+            return httpx.Response(200, content=png)
+        raise AssertionError(f"unexpected request {path}")
+
+    monkeypatch.setattr("lora_lab.web.runner.ComfyClient",
+                        lambda url: ComfyClient(url, transport=httpx.MockTransport(reply)))
+    app = create_app(project)
+    client = TestClient(app)
+
+    def generate(mode, run=None):
+        data = {"mode": mode, "render_run": run or ""}
+        res = client.post("/run/generate", data=data, follow_redirects=False)
+        assert "ok=" in res.headers["location"]
+        app.state.lora.runner._thread.join(timeout=5)
+        status = client.get("/api/run").json()
+        assert status["error"] is None and not status["running"]
+
+    assert 'name="limit"' not in client.get("/run").text
+    generate("smoke")
+    with Store(project.db_path) as store:
+        run_id = store.run_by_name("new-render")["id"]
+        rendered = store.images_for_run(run_id)
+    assert {row["lora_id"] for row in rendered} == {job.lora_id for job in planned}
+    assert {row["seed"] for row in rendered} == {11}
+    assert {row["strength"] for row in rendered} == {1.0}
+    page = client.get("/run", params={"render_run": "new-render"}).text
+    assert f"{len(planned) - len(rendered)} von {len(planned)} offen" in page
+    # Resume the same frozen plan after editing the current seed list.
+    project.grid.seeds = [101]
+    generate("resume", "new-render")
+    assert len(submissions) == len(planned)
+    assert f"0 von {len(planned)} offen" in client.get("/run", params={"render_run": "new-render"}).text
+    generate("resume", "new-render")
+    assert len(submissions) == len(planned)
