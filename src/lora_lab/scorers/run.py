@@ -103,9 +103,11 @@ def score_run(
     lora_id: str | None = None,
     epoch: int | None = None,
     strength: float | None = None,
+    job_ids: Iterable[int] | None = None,
     limit: int | None = None,
     skip_existing: bool = False,
     on_progress: Callable[[str], None] | None = None,
+    should_cancel: Callable[[], bool] | None = None,
     workers: int = 1,
 ) -> dict[str, int]:
     """Score stored images; model work happens in threads, DB writes do not.
@@ -116,10 +118,12 @@ def score_run(
     """
 
     scorer_list = list(scorers)
-    rows = store.images_for_run(run_id, lora_id=lora_id, epoch=epoch, strength=strength)
+    rows = store.images_for_run(
+        run_id, lora_id=lora_id, epoch=epoch, strength=strength, job_ids=job_ids
+    )
     counts: dict[str, int] = {}
     seen = 0
-    batch = max(workers * 4, 1)
+    batch = max(workers, 1)
 
     def score_image(job) -> list:
         row = job["row"]
@@ -141,6 +145,8 @@ def score_run(
         return out
 
     for start in range(0, len(rows), batch):
+        if should_cancel is not None and should_cancel():
+            break
         jobs = []
         for row in rows[start : start + batch]:
             active = [
@@ -172,11 +178,12 @@ def score_run(
                     score.meta,
                 )
                 counts[score.axis] = counts.get(score.axis, 0) + 1
+        store.commit()
+        for job in jobs:
             seen += 1
             if on_progress:
-                on_progress(f"scored {seen}/{len(rows)}  {job['row']['path']}")
-        # one commit per batch: the SQLite write lock is only held briefly
-        store.commit()
+                status = "scored" if job["active"] else "skip (already scored)"
+                on_progress(f"{status} {seen}/{len(rows)}  {job['row']['path']}")
         if limit is not None and seen >= limit:
             break
 

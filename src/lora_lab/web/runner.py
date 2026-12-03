@@ -38,7 +38,7 @@ class RunManager:
     def running(self) -> bool:
         return bool(self._thread and self._thread.is_alive())
 
-    def start(self, kind: str, target, *args) -> None:
+    def start(self, kind: str, target, *args, **kwargs) -> None:
         with self._lock:
             if self.running():
                 raise RuntimeError("a run is already in progress")
@@ -50,7 +50,11 @@ class RunManager:
             self.started_at = time.time()
             self.finished_at = None
             self._thread = threading.Thread(
-                target=self._wrap, args=(target, *args), daemon=True, name=f"lora-lab-{kind}"
+                target=self._wrap,
+                args=(target, *args),
+                kwargs=kwargs,
+                daemon=True,
+                name=f"lora-lab-{kind}",
             )
             self._thread.start()
 
@@ -58,9 +62,9 @@ class RunManager:
         self.cancel.set()
         self._append("stop requested")
 
-    def _wrap(self, target, *args) -> None:
+    def _wrap(self, target, *args, **kwargs) -> None:
         try:
-            target(*args)
+            target(*args, **kwargs)
         except Cancelled:
             self.error = "cancelled"
             self._append("cancelled")
@@ -144,40 +148,51 @@ class RunManager:
         epoch: int | None = None,
         strength: float | None = None,
         run_id: int | None = None,
+        job_ids: list[int] | None = None,
     ) -> None:
         from ..scorers.run import build_default_scorers, score_run
 
-        project = load_project(self.state.root)
-        vlm_url = project.vlm_url or os.environ.get("VLM_JUDGE_URL")
-        vlm_model = project.vlm_model or os.environ.get("VLM_JUDGE_MODEL")
-        vlm_api_key = project.vlm_api_key or os.environ.get("VLM_API_KEY") or None
-        judge = None
-        if vlm_url and vlm_model:
-            from ..scorers.vlm import VLMJudge, VLMSettings
-
-            judge = VLMJudge(
-                VLMSettings(base_url=vlm_url, model=vlm_model, api_key=vlm_api_key)
-            )
-            self._append(f"adherence judge: {vlm_model} at {vlm_url}")
-        else:
-            self._append("no VLM configured (VLM_JUDGE_URL / VLM_JUDGE_MODEL) — quality only")
-
-        scorers, identity_error = build_default_scorers(project, judge=judge, log=self._append)
-        if identity_error is not None:
-            self._append(f"identity skipped: {identity_error}")
+        if not job_ids and run_id is None and lora_id is None:
+            raise ValueError("Bitte abgeschlossene Jobs auswählen.")
 
         def on_progress(message: str) -> None:
-            self.log.append(message)
+            self._append(message)
             self.progress["done"] += 1
+
+        project = self.state.project
+        store = Store(project.db_path)
+        judge = None
+        try:
+            rows = store.images_for_run(
+                run_id, lora_id=lora_id, epoch=epoch, strength=strength, job_ids=job_ids
+            )
+            if job_ids is not None and {row["job_id"] for row in rows} != set(job_ids):
+                raise ValueError("Mindestens ein Job ist nicht abgeschlossen oder hat keine Bilder.")
+            self.progress["total"] = len(rows)
+            if not rows:
+                self._append("Keine Bilder zum Bewerten gefunden.")
+                return
+            if job_ids is not None:
+                self._append(f"Scoring: {len(rows)} Bilder aus {len(job_ids)} ausgewählten Jobs")
             self._check_cancel()
 
-        store = Store(project.db_path)
-        try:
-            self.progress["total"] = len(
-                store.images_for_run(
-                    run_id, lora_id=lora_id, epoch=epoch, strength=strength
+            vlm_url = project.vlm_url or os.environ.get("VLM_JUDGE_URL")
+            vlm_model = project.vlm_model or os.environ.get("VLM_JUDGE_MODEL")
+            vlm_api_key = project.vlm_api_key or os.environ.get("VLM_API_KEY") or None
+            if vlm_url and vlm_model:
+                from ..scorers.vlm import VLMJudge, VLMSettings
+
+                judge = VLMJudge(
+                    VLMSettings(base_url=vlm_url, model=vlm_model, api_key=vlm_api_key)
                 )
-            )
+                self._append(f"adherence judge: {vlm_model} at {vlm_url}")
+            else:
+                self._append("no VLM configured (VLM_JUDGE_URL / VLM_JUDGE_MODEL) — quality only")
+
+            scorers, identity_error = build_default_scorers(project, judge=judge, log=self._append)
+            if identity_error is not None:
+                self._append(f"identity skipped: {identity_error}")
+
             counts = score_run(
                 project,
                 store,
@@ -186,10 +201,14 @@ class RunManager:
                 lora_id=lora_id,
                 epoch=epoch,
                 strength=strength,
+                job_ids=job_ids,
                 skip_existing=only_missing,
                 on_progress=on_progress,
+                should_cancel=self.cancel.is_set,
                 workers=4,
             )
+            if counts["images"] < self.progress["total"]:
+                self._check_cancel()
             self._append(" · ".join(f"{axis} {value}" for axis, value in sorted(counts.items())))
         finally:
             store.close()

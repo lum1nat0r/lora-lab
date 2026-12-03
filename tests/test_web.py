@@ -1,4 +1,5 @@
 from pathlib import Path
+from threading import Event
 
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -11,7 +12,7 @@ from lora_lab.scorers.run import score_run
 from lora_lab.web.app import create_app
 
 
-def _seed(root: Path, tmp: Path):
+def _seed(root: Path, tmp: Path, *, scored: bool = True):
     project = load_project(root, use_local=False).model_copy(deep=True)
     project.data_dir = tmp / "data"
     project.db_path = tmp / "db.sqlite"
@@ -36,7 +37,9 @@ def _seed(root: Path, tmp: Path):
             target.parent.mkdir(parents=True, exist_ok=True)
             Image.effect_noise((96, 96), 120).convert("RGB").save(target)
             store.add_image(job_id, 0, "frame.png", "", "output", relative, "sha", 96, 96, 1)
-    score_run(project, store, [HealthScorer()], run_id=run_id)
+            store.set_status(job_id, "done")
+    if scored:
+        score_run(project, store, [HealthScorer()], run_id=run_id)
     store.close()
     return project
 
@@ -115,3 +118,73 @@ def test_report_payload_is_cached_until_data_changes(root, tmp_path, monkeypatch
     third = client.get("/api/report").json()
     assert calls["n"] == 2
     assert third["total_images"] == first["total_images"]
+
+
+def test_score_selected_completed_jobs(root, tmp_path, monkeypatch) -> None:
+    project = _seed(root, tmp_path, scored=False)
+    with Store(project.db_path) as store:
+        first, second, unselected, unfinished = store.images_for_run()
+        store.set_status(unfinished["job_id"], "failed")
+
+    started, release = Event(), Event()
+
+    class BlockingScorer(HealthScorer):
+        def score(self, image):
+            started.set()
+            assert release.wait(5)
+            return super().score(image)
+
+    monkeypatch.setattr(
+        "lora_lab.scorers.run.build_default_scorers",
+        lambda *_args, **_kwargs: ([BlockingScorer()], None),
+    )
+    monkeypatch.delenv("VLM_JUDGE_URL", raising=False)
+    project.vlm_url = None
+    app = create_app(project)
+    client = TestClient(app)
+
+    page = client.get("/run").text
+    assert "smoke · 3 Jobs" in page
+    for row in (first, second, unselected):
+        assert f'name="job_id" value="{row["job_id"]}"' in page
+    assert f'name="job_id" value="{unfinished["job_id"]}"' not in page
+
+    def finish():
+        app.state.lora.runner._thread.join(timeout=5)
+        status = client.get("/api/run").json()
+        assert not status["running"]
+        return status
+
+    assert "err=" in client.post("/run/score", follow_redirects=False).headers["location"]
+    assert client.get("/api/run").json()["kind"] is None
+
+    client.post("/run/score", data={"job_id": [first["job_id"], unfinished["job_id"]]})
+    assert "nicht abgeschlossen" in finish()["error"]
+    assert not started.is_set()
+
+    selected = {"job_id": [first["job_id"], second["job_id"]]}
+    try:
+        client.post("/run/score", data=selected)
+        assert started.wait(5)
+        status = client.get("/api/run").json()
+        assert status["running"]
+        assert status["progress"] == {"done": 0, "total": 2}
+    finally:
+        release.set()
+    status = finish()
+    assert status["error"] is None
+    assert status["progress"] == {"done": 2, "total": 2}
+    assert client.get("/run").text.count('class="num">1 / 1') == 2
+    with Store(project.db_path) as store:
+        assert {row["id"] for row in store.scored_images() if row["quality"] is not None} == {
+            first["id"],
+            second["id"],
+        }
+
+    started.clear()
+    client.post("/run/score", data=selected)
+    assert sum(line.startswith("skip (already scored)") for line in finish()["log"]) == 2
+    assert not started.is_set()
+    client.post("/run/score", data={**selected, "force": "1"})
+    assert finish()["error"] is None
+    assert started.is_set()

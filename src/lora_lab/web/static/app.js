@@ -221,19 +221,29 @@ async function pollRun() {
   const root = document.getElementById("run-live");
   if (!root) return;
   try {
-    const response = await fetch("/api/run");
+    const response = await fetch("/api/run", { cache: "no-store" });
     const data = await response.json();
+    if (!data.running && data.finished_at && data.finished_at !== Number(root.dataset.finishedAt)) {
+      // Reload the persisted job list and score counts when the operation finishes.
+      window.location.reload();
+      return;
+    }
     const bar = document.getElementById("run-bar");
     const label = document.getElementById("run-label");
     const log = document.getElementById("run-log");
     const total = data.progress.total || 0;
     const done = data.progress.done || 0;
-    const pct = total ? Math.min(100, Math.round((done / total) * 100)) : 0;
-    if (bar) bar.style.width = pct + "%";
+    if (bar) {
+      bar.max = total || 1;
+      if (data.running && !total) bar.removeAttribute("value");
+      else bar.value = done;
+    }
     if (label) {
-      label.textContent = data.running
-        ? `${data.kind} · ${done}/${total || "?"} (${pct}%)`
-        : (data.kind ? `last run: ${data.kind}${data.error ? " · " + data.error : " · finished"}` : "idle");
+      const kind = data.kind === "score" ? "Scoring" : "Generierung";
+      const status = data.error || (data.running ? "läuft" : "abgeschlossen");
+      const count = `${done}/${total || (data.running ? "?" : "0")}`;
+      const text = data.kind ? `${kind} · ${status} · ${count} bearbeitet` : "Kein Lauf gestartet.";
+      if (label.textContent !== text) label.textContent = text;
     }
     if (log) {
       log.textContent = (data.log || []).join("\n");
@@ -251,6 +261,13 @@ async function pollRun() {
 
 document.addEventListener("DOMContentLoaded", () => {
   if (document.getElementById("run-live")) {
+    document.querySelectorAll("[data-select-jobs]").forEach((button) => {
+      button.addEventListener("click", () => {
+        button.closest("details").querySelectorAll('input[name="job_id"]').forEach((box) => {
+          box.checked = true;
+        });
+      });
+    });
     pollRun();
     setInterval(pollRun, 3000);
   }

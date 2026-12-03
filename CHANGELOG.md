@@ -9,6 +9,7 @@ Git-Historie.
 
 ### Fixed
 
+- Auf der Run-Seite lassen sich abgeschlossene Jobs gezielt zum Scoring auswählen, auch nach einem Neustart. Bildfortschritt und gespeicherte Scores sind sichtbar; ohne Auswahl wird nichts gescort.
 - Run-/LoRA-Löschen zerstört keine Dateien mehr, die ein anderer Run über wiederverwendete Jobs noch referenziert. Solche Dateien bleiben auf der Platte, bis der letzte verweisende Run gelöscht ist.
 - `generate` nutzt jetzt das live abgefragte `/object_info` für die UI→API-Konvertierung statt immer auf die eingebaute Fallback-Tabelle zu fallen. Workflows mit Nodes außerhalb der Tabelle werden damit korrekt gemappt.
 - `--verdicts` meldet jetzt auch einen Konflikt mit einem in `project.yaml` konfigurierten VLM statt ihn still zu ignorieren.

@@ -112,3 +112,33 @@ def test_score_run_parallel_workers(root: Path, tmp_path: Path) -> None:
     fresh = Store(project.db_path)
     assert fresh.score_count() == 6
     fresh.close()
+
+
+def test_score_run_only_scores_given_jobs(root: Path, tmp_path: Path) -> None:
+    project = _project(root, tmp_path)
+    store = Store(project.db_path)
+    run_id = store.upsert_run("scoped", "hash", "fast", {})
+    job_ids = []
+    for i in range(3):
+        job = Job(
+            subject="subject_a",
+            lora_id="lora_a",
+            epoch=20,
+            strength=1.0,
+            scenario="still_life",
+            seed=i,
+            lora_file="lora.safetensors",
+        )
+        job_id = store.add_job(run_id, f"hash-{i}", job, {"7": {}})
+        relative = f"images/{job.prefix()}/frame.png"
+        target = project.data_dir / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        Image.effect_noise((64, 64), 100 + i).convert("RGB").save(target)
+        store.add_image(job_id, 0, "frame.png", "", "output", relative, "sha", 64, 64, 1)
+        store.set_status(job_id, "done")
+        job_ids.append(job_id)
+
+    assert store.images_for_run(run_id, job_ids=[]) == []
+    counts = score_run(project, store, [HealthScorer()], run_id=run_id, job_ids=job_ids[1:])
+    assert counts == {"images": 2, "quality": 2}
+    store.close()

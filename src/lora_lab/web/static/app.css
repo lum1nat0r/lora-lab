@@ -61,8 +61,9 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .ref button { padding: 2px 7px; font-size: 11px; }
 .matrix td { text-align: center; font-variant-numeric: tabular-nums; font-size: 12px; }
 .matrix td.dim { color: var(--muted); }
-.progress { height: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 99px; overflow: hidden; }
-.progress > div { height: 100%; background: var(--accent); width: 0; transition: width .4s; }
+#run-bar { width: 100%; accent-color: var(--accent); }
+.score-selection { border: 0; padding: 0; margin: 0; min-width: 0; }
+.score-selection > details + details { margin-top: 8px; }
 pre.log { background: var(--input); border: 1px solid var(--line); border-radius: 8px;
           padding: 10px 12px; max-height: 320px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
 .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: center; justify-content: center; z-index: 50; }

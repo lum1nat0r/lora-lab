@@ -314,6 +314,20 @@ class Store:
             )
         )
 
+    def completed_jobs(self) -> list[sqlite3.Row]:
+        """Jobs with saved images and their persisted scoring status."""
+        rows = self.conn.execute("""
+            SELECT j.id, j.subject, j.lora_id, j.epoch, j.strength, j.scenario,
+                   j.seed, j.condition, j.profile, r.name AS run_name,
+                   COUNT(*) AS image_count,
+                   SUM(EXISTS(SELECT 1 FROM scores s WHERE s.image_id = i.id)) AS with_scores
+            FROM jobs j JOIN runs r ON r.id = j.run_id JOIN images i ON i.job_id = j.id
+            WHERE j.status = 'done'
+            GROUP BY j.id
+            ORDER BY r.updated_at DESC, r.id DESC, j.updated_at DESC, j.id DESC
+        """)
+        return list(rows)
+
     # -- images ------------------------------------------------------------
     def add_image(
         self,
@@ -382,8 +396,15 @@ class Store:
         lora_id: str | None = None,
         epoch: int | None = None,
         strength: float | None = None,
+        job_ids: Iterable[int] | None = None,
     ) -> list[sqlite3.Row]:
         clauses, params = [], []
+        if job_ids is not None:
+            ids = list(job_ids)
+            if not ids:
+                return []
+            clauses.extend(("jobs.status = 'done'", f"jobs.id IN ({','.join('?' for _ in ids)})"))
+            params.extend(ids)
         for column, value in (
             ("jobs.run_id", run_id),
             ("jobs.lora_id", lora_id),

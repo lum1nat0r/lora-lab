@@ -10,6 +10,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
+from ..db import Store
 from ..grid import expand, summary
 
 router = APIRouter()
@@ -48,6 +49,11 @@ def _plan(state) -> dict:
 def run_page(request: Request) -> HTMLResponse:
     state = _state(request)
     project = state.project
+    snapshot = state.runner.snapshot()
+    completed = {}
+    with Store(project.db_path) as store:
+        for job in store.completed_jobs():
+            completed.setdefault(job["run_name"], []).append(job)
     refs = {
         subject.id: bool(
             subject.ref_dir
@@ -62,7 +68,8 @@ def run_page(request: Request) -> HTMLResponse:
         {
             "project": project,
             "plan": _plan(state),
-            "snapshot": state.runner.snapshot(),
+            "snapshot": snapshot,
+            "completed": completed,
             "loras": len(project.grid.loras),
             "scenarios": len(project.scenario_list()),
             "refs": refs,
@@ -106,12 +113,21 @@ async def run_generate(request: Request) -> RedirectResponse:
 async def run_score(request: Request) -> RedirectResponse:
     state = _state(request)
     form = await request.form()
-    only_missing = not bool(form.get("force"))
     try:
-        state.runner.start("score", state.runner.score, only_missing)
+        job_ids = sorted({int(value) for value in form.getlist("job_id")})
+    except (ValueError, TypeError):
+        return _flash("/run", err="Ungültige Job-Auswahl.")
+    if not job_ids:
+        return _flash("/run", err="Bitte abgeschlossene Jobs auswählen.")
+    if job_ids[0] < 1 or job_ids[-1] > 2**63 - 1:
+        return _flash("/run", err="Ungültige Job-Auswahl.")
+    try:
+        state.runner.start(
+            "score", state.runner.score, only_missing=not bool(form.get("force")), job_ids=job_ids
+        )
     except RuntimeError as exc:
         return _flash("/run", err=str(exc))
-    return _flash("/run", ok="scoring started")
+    return _flash("/run", ok="Scoring gestartet.")
 
 
 @router.post("/run/stop")

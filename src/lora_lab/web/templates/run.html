@@ -31,29 +31,66 @@
 <div class="actions">
   <form method="post" action="/run/generate" style="display:flex;gap:8px;align-items:center">
     <input name="limit" value="{{ default_limit }}" style="width:90px" title="0 = alles">
-    <button class="primary" type="submit" data-run-button>Generieren</button>
-  </form>
-  <form method="post" action="/run/score" style="display:flex;gap:8px;align-items:center">
-    <button type="submit" data-run-button>Scoren</button>
-    <label class="hint" style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer" title="Standardmäßig werden nur neue oder unvollständig bewertete Bilder berechnet">
-      <input type="checkbox" name="force" value="1" style="width:auto"> Alles neu bewerten
-    </label>
+    <button class="primary" type="submit" data-run-button {% if snapshot.running %}disabled{% endif %}>Generieren</button>
   </form>
   <form method="post" action="/run/stop">
-    <button class="danger" type="submit" id="run-stop" disabled>Stoppen</button>
+    <button class="danger" type="submit" id="run-stop" {% if not snapshot.running %}disabled{% endif %}>Stoppen</button>
   </form>
   <a class="button" href="/report">Zum Report →</a>
 </div>
 <p class="hint">Der Limit-Wert begrenzt nur diesen Start (Smoke-Test). Leer lassen oder 0
   rendert das ganze Grid.</p>
 
-<div id="run-live">
-  <h2>Status</h2>
-  <div class="progress"><div id="run-bar"></div></div>
-  <p class="muted" id="run-label">
-    {% if snapshot.running %}{{ snapshot.kind }} läuft…{% else %}idle{% endif %}
+<div id="run-live" data-finished-at="{{ snapshot.finished_at or '' }}">
+  <h2>Fortschritt</h2>
+  <progress id="run-bar" aria-labelledby="run-label" max="{{ snapshot.progress.total or 1 }}"
+            {% if not snapshot.running or snapshot.progress.total %}value="{{ snapshot.progress.done }}"{% endif %}></progress>
+  <p class="muted" id="run-label" role="status">
+    {% if snapshot.kind %}
+      {{ 'Scoring' if snapshot.kind == 'score' else 'Generierung' }} ·
+      {{ snapshot.error if snapshot.error else ('läuft' if snapshot.running else 'abgeschlossen') }} ·
+      {{ snapshot.progress.done }}/{{ snapshot.progress.total }} bearbeitet
+    {% else %}Kein Lauf gestartet.{% endif %}
   </p>
-  <pre class="log" id="run-log">{% for line in snapshot.log %}{{ line }}
-{% endfor %}</pre>
+  <details>
+    <summary>Protokoll</summary>
+    <pre class="log" id="run-log">{{ snapshot.log | join('\n') }}</pre>
+  </details>
 </div>
+
+<h2 id="scoring">Abgeschlossene Jobs bewerten</h2>
+{% if completed %}
+<p class="hint">Wähle die Jobs aus, deren Bilder du bewerten möchtest. Standardmäßig werden nur fehlende Scores berechnet.</p>
+<form method="post" action="/run/score">
+  <fieldset class="score-selection" data-run-button {% if snapshot.running %}disabled{% endif %}>
+    {% for run_name, jobs in completed.items() %}
+    <details class="card" {% if loop.first %}open{% endif %}>
+      <summary>{{ run_name }} · {{ jobs|length }} Jobs</summary>
+      <p><button type="button" class="btn-sm" data-select-jobs>Alle Jobs dieses Runs auswählen</button></p>
+      <table>
+        <thead><tr><th>Auswahl</th><th>LoRA / Subjekt</th><th>Szenario</th><th>Bilder mit Scores</th></tr></thead>
+        <tbody>
+          {% for job in jobs %}
+          <tr>
+            <td><label class="inline-check"><input type="checkbox" name="job_id" value="{{ job.id }}"> #{{ job.id }}</label></td>
+            <td>{{ job.lora_id or 'Baseline' }} · {{ job.subject }}<br>
+              <span class="hint">Ep {{ job.epoch }} · Stärke {{ '%g'|format(job.strength) }} · {{ job.condition }}</span></td>
+            <td>{{ job.scenario }} · Seed {{ job.seed }}<br><span class="hint">{{ job.profile }}</span></td>
+            <td class="num">{{ job.with_scores }} / {{ job.image_count }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </details>
+    {% endfor %}
+    <div class="actions">
+      <button class="primary" type="submit">Auswahl scoren</button>
+      <label class="inline-check"><input type="checkbox" name="force" value="1"> Auch vorhandene Scores neu berechnen</label>
+      <button type="reset">Auswahl zurücksetzen</button>
+    </div>
+  </fieldset>
+</form>
+{% else %}
+<p class="hint">Noch keine abgeschlossenen Jobs mit Bildern vorhanden.</p>
+{% endif %}
 {% endblock %}

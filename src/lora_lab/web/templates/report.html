@@ -51,9 +51,7 @@
     <div class="flash">
       <strong>{{ payload.unscored|length }} Bilder wurden generiert, aber noch nicht bewertet.</strong>
       Starte das Scoring, um das Ranking zu berechnen – oder vergleiche die Bilder schon jetzt unten.
-      <form method="post" action="/run/score" style="display:inline-block;margin-left:12px">
-        <button type="submit" class="primary btn-sm">Jetzt bewerten (Score starten)</button>
-      </form>
+      <a class="button btn-sm" href="/run#scoring">Jobs zum Bewerten auswählen →</a>
     </div>
   {% else %}
     <div class="card" style="margin-top:18px">

@@ -55,7 +55,7 @@ Most of the setup no longer needs a terminal. Open `http://<host>:8199/`:
 |---|---|
 | **Setup** | create/edit scenarios (prompt + attribute checklist), create subjects, import a scenario pack, manage reference images |
 | **LoRAs** | scan `models/loras`, pick candidates, assign them to a subject, set epochs |
-| **Run** | see the job count, start generation and scoring, watch the log |
+| **Run** | start generation, select completed jobs to score, and watch live progress and the log |
 | **Report** | ranking, scenario matrix, strength/epoch curves, paired A-vs-B comparison |
 | **Gold-Set** | label images by hand (attributes + defects) to calibrate the VLM judge |
 | **Blind-A/B** | vote between two anonymous images of the same scenario and seed; Bradley-Terry standings |
