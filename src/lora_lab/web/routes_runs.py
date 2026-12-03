@@ -140,8 +140,11 @@ async def queue_add(request: Request) -> RedirectResponse:
             _require_render_selection(project)
             if run_id is None:
                 workflow = load_workflow(project.path(project.grid.workflow_for(project.grid.profile)))
+            plan = manifest(project, workflow)
+            if run_id is None:
+                plan["grid"]["name"] = str(form.get("name", "")).strip() or project.grid.name
             entry_id = store.enqueue_run(
-                manifest(project, workflow), auto_score=form.get("auto_score") == "1", run_id=run_id,
+                plan, auto_score=form.get("auto_score") == "1", run_id=run_id,
             )
     except (OSError, ValueError) as exc:
         return _flash("/run", err=str(exc), render_run=render_run)
@@ -189,7 +192,8 @@ async def run_generate(request: Request) -> RedirectResponse:
             with Store(project.db_path) as store:
                 project, _, _ = frozen_render(project, store, render_run)
         _require_render_selection(project)
-        state.runner.start("generate", state.runner.generate, mode, render_run)
+        name = str(form.get("name", "")).strip() or None
+        state.runner.start("generate", state.runner.generate, mode, render_run, name=name)
     except (ValueError, RuntimeError) as exc:
         return _flash("/run", err=str(exc), render_run=render_run)
     return _flash("/run", ok="Generierung gestartet.", render_run=render_run)

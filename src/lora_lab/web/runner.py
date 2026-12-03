@@ -124,14 +124,19 @@ class RunManager:
         }
 
     # -- jobs --------------------------------------------------------------
-    def generate(self, mode: str = "resume", render_run: str | None = None) -> None:
+    def generate(
+        self, mode: str = "resume", render_run: str | None = None, *, name: str | None = None,
+    ) -> None:
         project = self.state.project
         with Store(project.db_path) as store, ComfyClient(project.comfyui_url) as client:
             if render_run:
                 project, api, run_id = frozen_render(project, store, render_run)
             else:
                 _, api = load_api(project, client.object_info())
-                run_id = store.open_experiment(project.grid.name, manifest(project, api))
+                plan = manifest(project, api)
+                name = name or project.grid.name
+                plan["grid"]["name"] = name
+                run_id = store.open_experiment(name, plan)
             self._render(project, store, client, run_id, api, mode=mode)
 
     def _render(

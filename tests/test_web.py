@@ -183,7 +183,7 @@ def test_score_selected_completed_jobs(root, tmp_path, monkeypatch) -> None:
     client = TestClient(app)
 
     page = client.get("/run").text
-    assert "smoke · 3 Jobs" in page
+    assert '<details class="card">\n      <summary>smoke · 3 Jobs</summary>' in page
     for row in (first, second, unselected):
         assert f'name="job_id" value="{row["job_id"]}"' in page
     assert f'name="job_id" value="{unfinished["job_id"]}"' not in page

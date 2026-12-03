@@ -259,10 +259,11 @@ def test_lora_selection_and_grid(web) -> None:
 
     grid = client.get("/setup/grid")
     assert grid.status_code == 200
+    assert "Name des Laufs" not in grid.text
+    grid_name = client.app.state.lora.project.grid.name
     response = client.post(
         "/setup/grid/save",
         data={
-            "name": "test-grid",
             "strengths": "0.8, 1.0",
             "seeds": "1, 2",
             "scenarios": ["still_life", "landscape"],
@@ -275,14 +276,16 @@ def test_lora_selection_and_grid(web) -> None:
     )
     assert response.status_code == 303
     saved = yaml.safe_load((local / "grid.yaml").read_text())
-    assert saved["name"] == "test-grid"
+    assert saved["name"] == grid_name
     assert saved["loras_file"] == "config/local/loras.yaml"
     assert saved["strengths"] == [0.8, 1.0]
 
-    response = client.post("/run/queue/add", follow_redirects=False)
+    response = client.post("/run/queue/add", data={"name": " Test-Run "}, follow_redirects=False)
     assert response.status_code == 303 and "ok=" in response.headers["location"]
     page = client.get("/run").text
-    assert "test-grid · 1 LoRAs" in page
+    assert 'id="run-name" name="name"' in page
+    assert "Test-Run · 1 LoRAs" in page
+    assert yaml.safe_load((local / "grid.yaml").read_text())["name"] == grid_name
     assert "LoRAs: a_ep10<br>Szenarien: still_life, landscape" in page
 
 
@@ -340,7 +343,6 @@ def test_deleting_planned_scenarios_warns_once_without_crashing(web) -> None:
     response = client.post(
         "/setup/grid/save",
         data={
-            "name": "test-grid",
             "strengths": "0.8, 1.0",
             "seeds": "1, 2",
             "scenarios": ["still_life", "landscape", "texture_macro"],
@@ -381,7 +383,6 @@ def test_grid_conditions_and_vlm_settings(web, monkeypatch) -> None:
     res = client.post(
         "/setup/grid/save",
         data={
-            "name": "cond-grid",
             "strengths": "0.9",
             "seeds": "42",
             "scenarios": ["still_life"],

@@ -524,14 +524,12 @@ async def grid_save(request: Request) -> RedirectResponse:
             str(x) for x in form.getlist("conditions") if x in ("base_only", "no_trigger")
         ]
         conditions = ["lora", *extra_conditions]
-        name = str(form.get("name", "")).strip() or grid.name
         profile = str(form.get("profile", grid.profile))
         if profile not in grid.profiles and profile != grid.profile:
             raise ConfigError(f"unknown profile: {profile}")
         data = grid.model_dump()
         data.update(
             {
-                "name": name,
                 "strengths": strengths,
                 "seeds": seeds,
                 "scenarios": scenarios,

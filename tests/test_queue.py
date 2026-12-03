@@ -183,9 +183,10 @@ def test_queue_continues_same_run_as_direct_execution(queue_project, comfy, save
     p = queue_project
     events, _ = comfy
     client = TestClient(create_app(p))
-    _post(client, "generate", mode="smoke")
+    run_name = "Lauf mit eigenem Namen"
+    _post(client, "generate", mode="smoke", name=run_name)
     assert _finish(client)["error"] is None
-    run_name = p.grid.name
+    assert p.grid.name != run_name
     if saved_plan:
         p.grid.loras = [_lora(Y_SMALL, "y2")]
         p.grid.scenarios = ["day"]
@@ -193,8 +194,10 @@ def test_queue_continues_same_run_as_direct_execution(queue_project, comfy, save
         p.path(p.grid.workflow).write_text("{}")
         page = client.get("/run", params={"render_run": run_name}).text
         assert ">y1</details>" in page and ">day, night</details>" in page
+        assert 'id="run-name"' not in page
         _enqueue(client, render_run="not-found", ok=False)
-    _enqueue(client, render_run=run_name if saved_plan else "")
+    _post(client, "queue/add", render_run=run_name if saved_plan else "",
+          name="Nicht umbenennen" if saved_plan else run_name)
     _post(client, "queue/start")
     snapshot = _finish(client)
     assert _statuses(snapshot) == ["done"], snapshot

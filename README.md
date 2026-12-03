@@ -70,8 +70,10 @@ frozen grid after editing the current configuration. In each scoring group,
 outdated scores for that run's completed jobs.
 
 Choose candidates on **LoRAs** and scenarios under **Setup → Grid**. On
-**Run**, **Renderplan zur Warteschlange hinzufügen** queues the same plan as
-**Grid fortsetzen**, whether it's the current grid or a saved render plan.
+**Run**, use **Name des Laufs** to name the current plan before rendering or
+queueing it, without changing the grid settings. **Renderplan zur Warteschlange
+hinzufügen** queues the same plan as **Grid fortsetzen**, whether it's the
+current grid or a saved render plan.
 Changes to the selection do not affect entries already queued. **Nach dem
 Rendern scoren** fills missing scores for that run before the next one starts.
 The queue is stored in SQLite. After a pause, error, or app restart, use

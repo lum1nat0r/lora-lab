@@ -5,20 +5,12 @@
 <p class="muted">Was gerendert wird, bevor die LoRA-Auswahl dazukommt.</p>
 
 <form method="post" action="/setup/grid/save">
-  <div class="row">
-    <div>
-      <label>Name des Laufs</label>
-      <input name="name" value="{{ grid.name }}">
-    </div>
-    <div>
-      <label>Render-Profil</label>
-      <select name="profile">
-        {% for name in profiles %}
-        <option value="{{ name }}" {% if name == grid.profile %}selected{% endif %}>{{ name }}</option>
-        {% endfor %}
-      </select>
-    </div>
-  </div>
+  <label for="grid-profile">Render-Profil</label>
+  <select id="grid-profile" name="profile">
+    {% for name in profiles %}
+    <option value="{{ name }}" {% if name == grid.profile %}selected{% endif %}>{{ name }}</option>
+    {% endfor %}
+  </select>
 
   <div class="row">
     <div>

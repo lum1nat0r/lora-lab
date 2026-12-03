@@ -41,8 +41,14 @@
 <h2>Generieren</h2>
 <div class="actions">
   {% if plan.total %}
-  <form method="post" action="/run/generate" class="actions">
+  <form id="render-actions" method="post" action="/run/generate" class="actions">
     <input type="hidden" name="render_run" value="{{ render_run or '' }}">
+    {% if not render_run %}
+    <div>
+      <label for="run-name">Name des Laufs</label>
+      <input id="run-name" name="name" placeholder="{{ project.grid.name }}">
+    </div>
+    {% endif %}
     <button type="submit" name="mode" value="smoke" data-run-button {% if snapshot.running %}disabled{% endif %}>
       Smoke-Test · {{ plan.smoke_total }} Einstellungen{% if plan.smoke_remaining is defined %}, {{ plan.smoke_remaining }} offen{% endif %}
     </button>
@@ -57,11 +63,10 @@
 
 <h2 id="queue">Warteschlange</h2>
 {% if plan.total %}
-<form method="post" action="/run/queue/add" class="actions">
-  <input type="hidden" name="render_run" value="{{ render_run or '' }}">
-  <button type="submit">Renderplan zur Warteschlange hinzufügen</button>
-  <label class="inline-check"><input type="checkbox" name="auto_score" value="1"> Nach dem Rendern scoren</label>
-</form>
+<div class="actions">
+  <button type="submit" form="render-actions" formaction="/run/queue/add">Renderplan zur Warteschlange hinzufügen</button>
+  <label class="inline-check"><input type="checkbox" form="render-actions" name="auto_score" value="1"> Nach dem Rendern scoren</label>
+</div>
 <p class="hint">Verwendet dieselbe LoRA- und Szenario-Auswahl wie „Grid fortsetzen“. Änderungen am Grid verändern keine bereits eingereihten Pläne.</p>
 {% endif %}
 
@@ -130,7 +135,7 @@
   <input type="hidden" name="render_run" value="{{ render_run or '' }}">
   <fieldset class="score-selection" data-run-button {% if snapshot.running %}disabled{% endif %}>
     {% for run_name, jobs in completed.items() %}
-    <details class="card" {% if loop.first %}open{% endif %}>
+    <details class="card">
       <summary>{{ run_name }} · {{ jobs|length }} Jobs</summary>
       <div class="actions">
         <button type="submit" class="btn-sm" name="missing_run" value="{{ run_name }}">Fehlende Scores dieses Runs berechnen</button>
