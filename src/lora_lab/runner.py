@@ -15,12 +15,9 @@ from .comfy.client import ComfyClient, ComfyError
 from .comfy.workflow import (
     bypass_lora,
     drop_nodes,
-    is_ui_format,
-    load_workflow,
     prompt_hash,
     render_prompt,
     required_nodes,
-    ui_to_api,
     validate_prompt,
 )
 from .config import ProjectConfig
@@ -88,20 +85,13 @@ def run_jobs(
     *,
     run_id: int,
     limit: int | None = None,
-    dry_run: bool = False,
     retries: int = 2,
     on_progress: Callable[[str], None] | None = None,
     should_cancel: Callable[[], bool] | None = None,
-    object_info: dict[str, Any] | None = None,
+    api: dict[str, Any],
 ) -> RunStats:
     stats = RunStats()
-    planned = 0
-    workflow_path = project.path(project.grid.workflow_for(project.grid.profile))
-    raw = load_workflow(workflow_path)
-    api = ui_to_api(raw, object_info) if is_ui_format(raw) else raw
-
     images_root = project.data_dir / "images"
-    images_root.mkdir(parents=True, exist_ok=True)
 
     for job in jobs:
         if should_cancel is not None and should_cancel():
@@ -109,20 +99,9 @@ def run_jobs(
         stats.total += 1
         prompt, job_hash = build_prompt(job, project, api)
 
-        if not dry_run and store.reuse_completed_job(run_id, job_hash, job, prompt):
+        if store.reuse_completed_job(run_id, job_hash, job, prompt):
             stats.skipped += 1
             _progress(on_progress, f"skip  {job.label()}")
-            continue
-        if dry_run and store.job_status(job_hash, run_id=run_id) == "done":
-            stats.skipped += 1
-            _progress(on_progress, f"skip  {job.label()}")
-            continue
-
-        if dry_run:
-            _progress(on_progress, f"plan  {job.label()}  {job_hash[:10]}")
-            planned += 1
-            if limit is not None and planned >= limit:
-                break
             continue
 
         job_id = store.add_job(run_id, job_hash, job, prompt)
@@ -141,7 +120,7 @@ def run_jobs(
                     if should_cancel is not None
                     else client.wait(prompt_id)
                 )
-                _save_outputs(project, store, job_id, job, entry, images_root, client)
+                _save_outputs(project, store, job_id, job, job_hash, entry, images_root, client)
                 store.set_status(job_id, "done", prompt_id=prompt_id)
                 store.commit()
                 stats.done += 1
@@ -171,6 +150,7 @@ def _save_outputs(
     store: Store,
     job_id: int,
     job: Job,
+    job_hash: str,
     entry: dict[str, Any],
     images_root: Path,
     client: ComfyClient,
@@ -183,7 +163,7 @@ def _save_outputs(
     if not refs:
         raise ComfyError("ComfyUI returned no images")
 
-    target_dir = images_root / job.prefix()
+    target_dir = images_root / job.prefix() / job_hash
     target_dir.mkdir(parents=True, exist_ok=True)
 
     for idx, ref in enumerate(refs):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -9,6 +10,7 @@ from typing import Any
 
 from ..config import ProjectConfig
 from ..db import Store
+from ..experiment import fingerprint, run_project
 from .adherence import AdherenceScorer
 from .base import ImageRef, Scorer
 from .defects import DefectScorer, FaceCountScorer, HealthScorer
@@ -120,50 +122,100 @@ def score_run(
     SQLite writes stay in this thread, so no extra locking is needed.
     """
 
-    scorer_list = list(scorers)
     rows = store.images_for_run(
         run_id, lora_id=lora_id, epoch=epoch, strength=strength, job_ids=job_ids,
         subject=subject, profile=profile, condition=condition,
     )
+    return _score_rows(project, store, list(scorers), rows[:limit], skip_existing=skip_existing,
+                       on_progress=on_progress, should_cancel=should_cancel, workers=workers)
+
+
+def score_selection(
+    project: ProjectConfig,
+    store: Store,
+    rows: list,
+    *,
+    judge=None,
+    identity: bool = True,
+    strict_identity: bool = False,
+    target_megapixels: float = 1.0,
+    log: Callable[[str], None] | None = None,
+    skip_existing: bool = False,
+    on_progress: Callable[[str], None] | None = None,
+    should_cancel: Callable[[], bool] | None = None,
+    workers: int = 1,
+) -> dict[str, int]:
+    """Use each run's frozen review inputs even when selecting across runs."""
+    groups: dict[int, list] = {}
+    for row in rows:
+        groups.setdefault(row["run_id"], []).append(row)
+    counts: Counter[str] = Counter(images=0)
+    previous_key = None
+    scorers: list[Scorer] = []
+    for run_id, group in groups.items():
+        if should_cancel is not None and should_cancel():
+            break
+        snapshot = store.run_manifest(run_id)
+        context = run_project(project, snapshot)
+        key = fingerprint((snapshot["scenarios"], snapshot["subjects"])) if snapshot else "legacy"
+        if key != previous_key:
+            if snapshot is None and log:
+                log("Legacy run: no frozen inputs; scoring with current scenario and subject configuration.")
+            scorers, identity_error = build_default_scorers(
+                context, judge=judge, identity=identity, target_megapixels=target_megapixels, log=log,
+            )
+            if identity_error:
+                if strict_identity:
+                    raise identity_error
+                if log:
+                    log(f"identity skipped: {identity_error}")
+            previous_key = key
+        counts.update(_score_rows(
+            context, store, scorers, group, skip_existing=skip_existing,
+            on_progress=on_progress, should_cancel=should_cancel, workers=workers,
+        ))
+    return dict(counts)
+
+
+def _score_rows(
+    project: ProjectConfig, store: Store, scorers: list[Scorer], rows: list, *,
+    skip_existing: bool, on_progress: Callable[[str], None] | None,
+    should_cancel: Callable[[], bool] | None, workers: int,
+) -> dict[str, int]:
     counts: dict[str, int] = {}
     seen = 0
     batch = max(workers, 1)
 
+    def active_scorers(image: ImageRef) -> list:
+        active = []
+        for scorer in scorers:
+            inputs = getattr(scorer, "provenance", {})
+            inputs = inputs(image) if callable(inputs) else inputs
+            provenance = {"algorithm": scorer.version, "inputs": inputs}
+            version = f"{scorer.version}:{fingerprint(provenance)}"
+            if not (skip_existing and store.has_axes(
+                image.id, scorer.name, version, getattr(scorer, "axes", ()),
+            )):
+                active.append((scorer, version, provenance))
+        return active
+
     def score_image(job) -> list:
-        row = job["row"]
-        path = Path(project.data_dir) / row["path"]
-        image = ImageRef(
-            id=int(row["id"]),
-            path=str(path),
-            subject=str(row["subject"]),
-            lora_id=str(row["lora_id"]),
-            epoch=int(row["epoch"]),
-            strength=float(row["strength"]),
-            scenario=str(row["scenario"]),
-            seed=int(row["seed"]),
-            condition=str(row["condition"]),
-        )
-        out = []
-        for scorer in job["active"]:
-            out.extend(scorer.score(image))
-        return out
+        image, active = job
+        return [(score, version, provenance) for scorer, version, provenance in active
+                for score in scorer.score(image)]
 
     for start in range(0, len(rows), batch):
         if should_cancel is not None and should_cancel():
             break
         jobs = []
         for row in rows[start : start + batch]:
-            active = [
-                scorer
-                for scorer in scorer_list
-                if not (
-                    skip_existing
-                    and store.has_axes(
-                        int(row["id"]), scorer.name, scorer.version, getattr(scorer, "axes", ())
-                    )
-                )
-            ]
-            jobs.append({"row": row, "active": active})
+            image = ImageRef(
+                id=int(row["id"]), path=str(project.data_dir / row["path"]),
+                subject=str(row["subject"]), lora_id=str(row["lora_id"]), epoch=int(row["epoch"]),
+                strength=float(row["strength"]), scenario=str(row["scenario"]),
+                seed=int(row["seed"]), condition=str(row["condition"]),
+            )
+            jobs.append((image, active_scorers(image)))
 
         if workers > 1:
             with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -171,25 +223,17 @@ def score_run(
         else:
             results = [score_image(job) for job in jobs]
 
-        for job, scores in zip(jobs, results, strict=True):
-            for score in scores:
-                store.add_score(
-                    int(job["row"]["id"]),
-                    score.scorer,
-                    score.version,
-                    score.axis,
-                    score.value,
-                    score.meta,
-                )
+        for (image, _), scores in zip(jobs, results, strict=True):
+            for score, version, provenance in scores:
+                store.add_score(image.id, score.scorer, version, score.axis, score.value,
+                                {**score.meta, "provenance": provenance})
                 counts[score.axis] = counts.get(score.axis, 0) + 1
         store.commit()
-        for job in jobs:
+        for image, active in jobs:
             seen += 1
             if on_progress:
-                status = "scored" if job["active"] else "skip (already scored)"
-                on_progress(f"{status} {seen}/{len(rows)}  {job['row']['path']}")
-        if limit is not None and seen >= limit:
-            break
+                status = "scored" if active else "skip (already scored)"
+                on_progress(f"{status} {seen}/{len(rows)}  {Path(image.path).relative_to(project.data_dir)}")
 
     counts["images"] = seen
     return counts

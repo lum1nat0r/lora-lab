@@ -17,6 +17,8 @@ from dataclasses import dataclass
 
 from PIL import Image, ImageFilter, ImageStat
 
+from ..experiment import fingerprint
+from .adherence import checklist_id, judge_inputs
 from .base import ImageRef, Score
 
 # severity 1..3; 3 = unusable
@@ -128,6 +130,7 @@ class HealthScorer:
     ) -> None:
         self.target_megapixels = target_megapixels
         self.target_sharpness = target_sharpness
+        self.provenance = {"target_megapixels": target_megapixels, "target_sharpness": target_sharpness}
 
     def score(self, image: ImageRef) -> list[Score]:
         try:
@@ -212,6 +215,7 @@ class FaceCountScorer:
 
     def __init__(self, detector) -> None:
         self.detector = detector
+        self.provenance = {"detector": getattr(detector, "model_hashes", {}).get("yunet")}
 
     def score(self, image: ImageRef) -> list[Score]:
         try:
@@ -271,9 +275,17 @@ class DefectScorer:
             DefectQuestion(key, text) for key, text in PROMPT_DEFECT_QUESTIONS.items()
         ]
 
-    def score(self, image: ImageRef) -> list[Score]:
+    def _context(self, image: ImageRef) -> tuple[str | None, list[DefectQuestion]]:
         prompt = self.prompts_by_scenario.get(image.scenario)
-        questions = self.questions + self.prompt_questions if prompt else self.questions
+        return prompt, self.questions + self.prompt_questions if prompt else self.questions
+
+    def provenance(self, image: ImageRef) -> dict:
+        prompt, questions = self._context(image)
+        return {"judge": judge_inputs(self.judge), "checklist": checklist_id(questions),
+                "catalogue": fingerprint(CATALOG), "prompt": fingerprint(prompt)}
+
+    def score(self, image: ImageRef) -> list[Score]:
+        prompt, questions = self._context(image)
         verdicts = self.judge.judge(image, questions, prompt=prompt)
         detected = [q.id for q in questions if verdicts.get(q.id) is True]
         absent = [q.id for q in questions if verdicts.get(q.id) is False]
@@ -289,6 +301,7 @@ class DefectScorer:
                     "detected": detected,
                     "absent": absent,
                     "missing": missing,
+                    "retryable": bool(missing),
                     "judge": getattr(self.judge, "name", "?"),
                 },
             )

@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 
 from ..db import Store
+from ..experiment import fingerprint
 
 MIN_LABELS = 30  # judged pairs per kind before a verdict is drawn
 TRUST_KAPPA = 0.6
@@ -37,16 +38,22 @@ def cohen_kappa(pairs: list[tuple[bool, bool]]) -> float | None:
     return (observed - expected) / (1 - expected)
 
 
-def judge_verdicts(store: Store) -> dict[int, dict[str, bool]]:
-    """Judge answers of every labelled image, keyed like the labels."""
+def judge_key(provenance: dict) -> str:
+    judge = provenance.get("inputs", {}).get("judge")
+    return fingerprint(judge) if judge else "legacy"
 
-    out: dict[int, dict[str, bool]] = {}
+
+def judge_verdicts(store: Store) -> dict[tuple[str, str], dict[int, dict[str, bool]]]:
+    """Latest answers to labelled questions, separated by the actual judge settings."""
+
+    out: dict[tuple[str, str], dict[int, dict[str, bool]]] = {}
     for row in store.judge_meta():
         try:
             meta = json.loads(row["meta_json"] or "{}")
         except json.JSONDecodeError:
             continue
-        verdicts = out.setdefault(int(row["image_id"]), {})
+        key = (row["scorer"], judge_key(meta.get("provenance", {})))
+        verdicts = out.setdefault(key, {}).setdefault(int(row["image_id"]), {})
         if row["scorer"] == "adherence":
             verdicts.update(dict.fromkeys(meta.get("passed") or (), True))
             verdicts.update(dict.fromkeys(meta.get("failed") or (), False))
@@ -104,4 +111,15 @@ def agreement(
 
 
 def calibration(store: Store) -> dict[str, dict]:
-    return agreement(store.labels(), judge_verdicts(store))
+    labels = store.labels()
+    results = agreement({}, {})
+    by_kind: dict[str, dict[str, dict]] = {kind: {} for kind in results}
+    for (kind, judge), verdicts in judge_verdicts(store).items():
+        by_kind[kind][judge] = agreement(labels, verdicts)[kind]
+    for kind, by_judge in by_kind.items():
+        if len(by_judge) == 1:
+            results[kind] = dict(next(iter(by_judge.values())))
+        elif by_judge:
+            results[kind].update(status="mixed", n=sum(row["n"] for row in by_judge.values()))
+        results[kind]["by_judge"] = by_judge
+    return results

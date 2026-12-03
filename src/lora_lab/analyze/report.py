@@ -5,11 +5,15 @@ from __future__ import annotations
 import json
 from collections import Counter
 from dataclasses import replace
+from functools import cache
 from itertools import groupby
 
+from ..config import WorkflowBindings
 from ..db import Store
+from ..experiment import comparison_context
 from ..scorers.defects import pairwise_diversity
 from .agreement import calibration as judge_calibration
+from .agreement import judge_key
 from .stats import (
     AXES,
     LoraResult,
@@ -57,6 +61,11 @@ def _format_adherence_details(
 
 
 def samples_from_store(store: Store, run_id: int | None = None) -> list[Sample]:
+    @cache
+    def bindings(run_id: int) -> WorkflowBindings | None:
+        snapshot = store.run_manifest(run_id)
+        return WorkflowBindings.model_validate(snapshot["grid"]["bindings"]) if snapshot else None
+
     samples = []
     for row in store.scored_images(run_id):
         critical = row["critical"]
@@ -95,6 +104,11 @@ def samples_from_store(store: Store, run_id: int | None = None) -> list[Sample]:
                 defects=tuple(str(x) for x in (def_meta.get("detected") or ())),
                 profile=str(row["profile"]),
                 condition=str(row["condition"]),
+                render_context=comparison_context(row["prompt_json"], bindings(row["run_id"])),
+                score_provenance={axis: meta["provenance"] for axis, meta in (
+                    ("identity", id_meta), ("adherence", adh_meta), ("defects", def_meta),
+                    ("critical", crit_meta), ("quality", _row_meta(row, "quality_meta")),
+                ) if "provenance" in meta},
             )
         )
     return samples
@@ -103,18 +117,20 @@ def samples_from_store(store: Store, run_id: int | None = None) -> list[Sample]:
 def gate_by_calibration(samples: list[Sample], calibration: dict[str, dict]) -> list[Sample]:
     """Drop the judge axes whose agreement with the gold set is at chance level."""
 
-    drop_adherence = calibration.get("adherence", {}).get("status") == "rejected"
-    drop_defects = calibration.get("defects", {}).get("status") == "rejected"
-    if not (drop_adherence or drop_defects):
-        return samples
+    def rejected(sample: Sample, kind: str) -> bool:
+        info = calibration.get(kind, {})
+        if "by_judge" in info:
+            info = info["by_judge"].get(judge_key(sample.score_provenance.get(kind, {})), {})
+        return info.get("status") == "rejected"
+
     out = []
     for sample in samples:
         changes: dict = {}
-        if drop_adherence:
+        if rejected(sample, "adherence"):
             changes["adherence"] = None
-        if drop_defects:
+        if rejected(sample, "defects"):
             changes.update(defects=(), defect_index=None)
-        out.append(replace(sample, **changes))
+        out.append(replace(sample, **changes) if changes else sample)
     return out
 
 
@@ -209,7 +225,7 @@ def build_report(
 
     images_by_op: dict[str, list[dict]] = {}
     images_by_cell: dict[tuple[str, str], list[dict]] = {}
-    compare_slots: dict[tuple[str, str, str, str, int], dict[str, dict]] = {}
+    compare_slots: dict[tuple, dict[str, dict]] = {}
     embeddings_by_op: dict[str, list[list[float]]] = {}
     leakages_by_op: dict[str, list[float]] = {}
     defects_by_op: dict[str, list[bool]] = {}
@@ -228,6 +244,7 @@ def build_report(
             "lora_id": sample.lora_id,
             "subject": sample.subject,
             "cohort": cohort(sample),
+            "score_provenance": sample.score_provenance,
             "epoch": sample.epoch,
             "strength": sample.strength,
             "scenario": sample.scenario,
@@ -259,7 +276,7 @@ def build_report(
                 sums[key][axis] += value
                 seen[key][axis] += 1
         if sample.path:
-            cell = (*cohort(sample), sample.scenario, sample.seed)
+            cell = (*cohort(sample), sample.scenario, sample.seed, sample.render_context or "")
             compare_slots.setdefault(cell, {})[key] = item
         if utility is None:
             if sample.path:
@@ -316,6 +333,13 @@ def build_report(
     return {
         "samples": sum(r.n for r in results),
         "total_images": len(samples),
+        "legacy_images": sum(s.render_context is None for s in samples),
+        "legacy_scores": sum(
+            any(getattr(s, axis) is not None and axis not in s.score_provenance for axis in AXES)
+            for s in samples
+        ),
+        "axis_coverage": {op: {"axes": seen[op], "images_total": total}
+                          for op, total in totals.items()},
         "unscored": unscored,
         "operating_points": op_order,
         "pareto_front": pareto_ops,
@@ -332,7 +356,7 @@ def build_report(
                 "seed": seed,
                 "by_op": slots,
             }
-            for (subject, profile, condition, scenario, seed), slots in sorted(compare_slots.items())
+            for (subject, profile, condition, scenario, seed, _), slots in sorted(compare_slots.items())
         ],
         "results": [
             {

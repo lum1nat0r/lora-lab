@@ -34,11 +34,17 @@
   {% endif %}
 </div>
 
+{% if payload.legacy_images or payload.legacy_scores %}
+<p class="hint">Altbestand: {{ payload.legacy_images }} Bilder ohne eingefrorene Render-Konfiguration, {{ payload.legacy_scores }} mit Scores unbekannter Herkunft.</p>
+{% endif %}
+
 {% for kind, info in payload.calibration.items() %}
   {% set label = 'Prompt-Judge' if kind == 'adherence' else 'Defekt-Judge' %}
   {% if info.status == 'rejected' %}
   <div class="flash err"><strong>{{ label }} verworfen:</strong> κ = {{ '%.2f'|format(info.kappa) }} gegenüber deinem Gold-Set.
     Die Achse ist aus dem Ranking genommen. <a href="/label">Kalibrierung ansehen →</a></div>
+  {% elif info.status == 'mixed' %}
+  <div class="flash">{{ label }}: mehrere Versionen im Gold-Set. Die Kalibrierung gilt separat je Version.</div>
   {% elif info.status == 'weak' %}
   <div class="flash"><strong>{{ label }} nur schwach kalibriert</strong> (κ = {{ '%.2f'|format(info.kappa) }}) – Ergebnisse mit Vorsicht lesen. <a href="/label">Mehr labeln →</a></div>
   {% endif %}
@@ -51,7 +57,7 @@
   {% if payload.unscored %}
     <div class="flash">
       <strong>{{ payload.unscored|length }} Bilder wurden generiert, aber noch nicht bewertet.</strong>
-      Starte das Scoring, um das Ranking zu berechnen – oder vergleiche die Bilder schon jetzt unten.
+      Ein Ranking braucht gemeinsame Bewertungsachsen. Bewerte die Bilder mit denselben Einstellungen oder vergleiche sie schon jetzt unten.
       <a class="button btn-sm" href="/run#scoring">Jobs zum Bewerten auswählen →</a>
     </div>
   {% else %}

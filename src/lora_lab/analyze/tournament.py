@@ -20,8 +20,9 @@ from typing import Any
 from .stats import op_of, percentile
 
 
-def render_cell(row: dict) -> tuple[str, str, str, str, int]:
-    return (row["subject"], row["profile"], row["condition"], row["scenario"], int(row["seed"]))
+def render_cell(row: dict) -> tuple:
+    return (row["subject"], row["profile"], row["condition"], row["scenario"], int(row["seed"]),
+            row.get("render_context"))
 
 
 def row_op(row: dict) -> str:

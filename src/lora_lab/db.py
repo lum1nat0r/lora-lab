@@ -9,6 +9,14 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from .experiment import fingerprint
+
+# Select a single row per axis before pivoting value and metadata together.
+LATEST_SCORE = """
+NOT EXISTS (SELECT 1 FROM scores newer WHERE newer.image_id = s.image_id
+            AND newer.axis = s.axis AND (newer.created_at, newer.id) > (s.created_at, s.id))
+"""
+
 SCHEMA = """
 PRAGMA journal_mode=WAL;
 PRAGMA foreign_keys=ON;
@@ -74,6 +82,8 @@ CREATE TABLE IF NOT EXISTS scores (
     created_at  REAL NOT NULL,
     UNIQUE(image_id, scorer, version, axis)
 );
+
+CREATE INDEX IF NOT EXISTS idx_scores_latest ON scores(image_id, axis, created_at, id);
 
 -- human gold labels: attribute id or "defect:<key>" -> yes/no
 CREATE TABLE IF NOT EXISTS labels (
@@ -190,6 +200,29 @@ class Store:
         self.conn.commit()
         return int(cur.lastrowid)
 
+    def open_experiment(self, name: str, manifest: dict, *, explicit: bool = False) -> int:
+        digest = fingerprint(manifest)
+        suffix = f"{name} [{digest[:12]}]"
+        now = time.time()
+        for candidate in (name, suffix):
+            with self.conn:
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO runs(name, grid_hash, profile, created_at, updated_at, meta_json)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    (candidate, digest, manifest["grid"]["profile"], now, now,
+                     json.dumps({"manifest": manifest}, ensure_ascii=False)),
+                )
+                row = self.run_by_name(candidate)
+                if row["grid_hash"] == digest and json.loads(row["meta_json"] or "{}").get("manifest") == manifest:
+                    return int(row["id"])
+            if explicit:
+                break
+        raise ValueError(f"Run '{name}' already exists with different or unknown inputs; choose a new name")
+
+    def run_manifest(self, run_id: int) -> dict | None:
+        row = self.conn.execute("SELECT meta_json FROM runs WHERE id = ?", (run_id,)).fetchone()
+        return json.loads(row["meta_json"] or "{}").get("manifest") if row else None
+
     # -- jobs --------------------------------------------------------------
     def add_job(self, run_id: int, job_hash: str, job: Any, prompt: dict[str, Any]) -> int:
         now = time.time()
@@ -242,7 +275,7 @@ class Store:
         if self.job_status(job_hash, run_id=run_id) == "done":
             return True
         source = self.conn.execute(
-            "SELECT id, prompt_id FROM jobs WHERE job_hash = ? AND status = 'done'"
+            "SELECT id, prompt_id, run_id FROM jobs WHERE job_hash = ? AND status = 'done'"
             " ORDER BY id DESC LIMIT 1",
             (job_hash,),
         ).fetchone()
@@ -254,6 +287,7 @@ class Store:
         if not source_images:
             return False
 
+        copy_scores = self.run_manifest(run_id) == self.run_manifest(source["run_id"])
         job_id = self.add_job(run_id, job_hash, job, prompt)
         self.set_status(job_id, "done", prompt_id=source["prompt_id"])
         for img in source_images:
@@ -273,9 +307,10 @@ class Store:
                 "SELECT id FROM images WHERE job_id = ? AND idx = ?",
                 (job_id, int(img["idx"])),
             ).fetchone()
-            if new_img:
+            if new_img and copy_scores:
                 for sc in self.conn.execute(
-                    "SELECT scorer, version, axis, value, meta_json FROM scores WHERE image_id = ?",
+                    f"SELECT scorer, version, axis, value, meta_json FROM scores s"
+                    f" WHERE image_id = ? AND {LATEST_SCORE}",
                     (img["id"],),
                 ):
                     self.conn.execute(
@@ -383,8 +418,9 @@ class Store:
             return False
         placeholders = ",".join("?" for _ in axes)
         row = self.conn.execute(
-            f"SELECT COUNT(DISTINCT axis) AS n FROM scores WHERE image_id=? AND scorer=?"
-            f" AND version=? AND axis IN ({placeholders})",
+            f"SELECT COUNT(*) AS n FROM scores s WHERE image_id=? AND scorer=?"
+            f" AND version=? AND axis IN ({placeholders}) AND {LATEST_SCORE}"
+            " AND COALESCE(json_extract(meta_json, '$.retryable'), 0) = 0",
             (image_id, scorer, version, *axes),
         ).fetchone()
         return bool(row) and int(row["n"]) == len(axes)
@@ -427,7 +463,8 @@ class Store:
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
         query = (
             "SELECT images.*, jobs.subject, jobs.lora_id, jobs.epoch, jobs.strength,"
-            " jobs.scenario, jobs.seed, jobs.condition, jobs.profile, jobs.run_id FROM images"
+            " jobs.scenario, jobs.seed, jobs.condition, jobs.profile, jobs.run_id, jobs.prompt_json"
+            " FROM images"
             f" JOIN jobs ON jobs.id = images.job_id{where} ORDER BY images.id"
         )
         return list(self.conn.execute(query, params))
@@ -437,7 +474,7 @@ class Store:
         params: tuple[Any, ...] = (run_id,) if run_id is not None else ()
         query = f"""
             SELECT i.id, i.path, j.subject, j.lora_id, j.epoch, j.strength, j.scenario, j.seed,
-                   j.condition, j.profile,
+                   j.condition, j.profile, j.run_id, j.prompt_json,
                    MAX(CASE WHEN s.axis = 'identity' THEN s.value END)     AS identity,
                    MAX(CASE WHEN s.axis = 'adherence' THEN s.value END)    AS adherence,
                    MAX(CASE WHEN s.axis = 'quality' THEN s.value END)      AS quality,
@@ -446,10 +483,11 @@ class Store:
                    MAX(CASE WHEN s.axis = 'identity' THEN s.meta_json END)  AS identity_meta,
                    MAX(CASE WHEN s.axis = 'adherence' THEN s.meta_json END) AS adherence_meta,
                    MAX(CASE WHEN s.axis = 'critical' THEN s.meta_json END)  AS critical_meta,
-                   MAX(CASE WHEN s.axis = 'defects' THEN s.meta_json END)   AS defects_meta
+                   MAX(CASE WHEN s.axis = 'defects' THEN s.meta_json END)   AS defects_meta,
+                   MAX(CASE WHEN s.axis = 'quality' THEN s.meta_json END)   AS quality_meta
             FROM images i
             JOIN jobs j ON j.id = i.job_id
-            LEFT JOIN scores s ON s.image_id = i.id
+            LEFT JOIN scores s ON s.image_id = i.id AND {LATEST_SCORE}
             {where}
             GROUP BY i.id
             ORDER BY i.id
@@ -478,14 +516,17 @@ class Store:
         row = self.conn.execute("SELECT COUNT(DISTINCT image_id) AS n FROM labels").fetchone()
         return int(row["n"]) if row else 0
 
+    def label_max_created_at(self) -> float:
+        return float(self.conn.execute("SELECT COALESCE(MAX(created_at), 0) FROM labels").fetchone()[0])
+
     def judge_meta(self) -> list[sqlite3.Row]:
         """Stored judge verdicts (adherence and defect meta) of every labelled image."""
 
         return list(
             self.conn.execute(
-                "SELECT image_id, scorer, meta_json FROM scores"
+                "SELECT image_id, scorer, meta_json FROM scores s"
                 " WHERE scorer IN ('adherence', 'defects')"
-                " AND image_id IN (SELECT image_id FROM labels)"
+                f" AND image_id IN (SELECT image_id FROM labels) AND {LATEST_SCORE}"
             )
         )
 
@@ -497,7 +538,8 @@ class Store:
         # reused jobs share one file across runs: label the file, not the row, once
         return self.conn.execute(
             "SELECT images.*, jobs.subject, jobs.lora_id, jobs.epoch, jobs.strength,"
-            " jobs.scenario, jobs.seed FROM images JOIN jobs ON jobs.id = images.job_id"
+            " jobs.scenario, jobs.seed, jobs.run_id, jobs.condition, jobs.prompt_json"
+            " FROM images JOIN jobs ON jobs.id = images.job_id"
             " WHERE images.path NOT IN"
             "   (SELECT i.path FROM labels l JOIN images i ON i.id = l.image_id)"
             f" {where}"

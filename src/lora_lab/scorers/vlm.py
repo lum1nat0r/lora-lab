@@ -24,6 +24,7 @@ from typing import Any
 
 import httpx
 
+from ..experiment import fingerprint
 from .base import ImageRef
 
 SYSTEM = (
@@ -75,6 +76,13 @@ class VLMJudge:
 
     def __init__(self, settings: VLMSettings, client: httpx.Client | None = None) -> None:
         self.settings = settings
+        self.provenance = {
+            "name": self.name, "version": self.version, "model": settings.model,
+            "endpoint": fingerprint(settings.endpoint()), "max_side": settings.max_side,
+            "temperature": settings.temperature, "max_tokens": settings.max_tokens,
+            "instructions": fingerprint((SYSTEM, INSTRUCTIONS, PROMPT_CONTEXT)),
+            "extra_body": fingerprint(settings.extra_body),
+        }
         self._owns_client = client is None
         headers = {"Content-Type": "application/json"}
         if settings.api_key:

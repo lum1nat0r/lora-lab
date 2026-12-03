@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..experiment import fingerprint
 from .base import ImageRef, Score
 from .defects import leakage
 
@@ -179,6 +180,12 @@ class IdentityScorer:
         self.embedder = embedder
         self.training = training or {}
         self._centroids = references.centroids()
+        self.provenance = {
+            "models": getattr(embedder, "model_hashes", {}),
+            "references": fingerprint(references.embeddings),
+            "training": fingerprint(self.training),
+            "calibration": calibration.to_dict(),
+        }
 
     def score(self, image: ImageRef) -> list[Score]:
         center = self._centroids.get(image.subject)
@@ -306,6 +313,7 @@ class ArcFaceEmbedder:
         from pathlib import Path
 
         self._cv2 = cv2
+        self.model_hashes: dict[str, str] = {}
 
         if session is None:
             try:
@@ -317,6 +325,8 @@ class ArcFaceEmbedder:
             arcface = Path(model_path or os.environ.get("ARCFACE_MODEL", DEFAULT_ARCFACE))
             if not arcface.is_file():
                 raise RuntimeError(f"ArcFace model not found: {arcface}")
+            with arcface.open("rb") as model:
+                self.model_hashes["arcface"] = hashlib.file_digest(model, "sha256").hexdigest()
             session = onnxruntime.InferenceSession(
                 str(arcface), providers=["CPUExecutionProvider"]
             )
@@ -329,6 +339,8 @@ class ArcFaceEmbedder:
             yunet = Path(detector_path or os.environ.get("YUNET_MODEL", DEFAULT_YUNET))
             if not yunet.is_file():
                 raise RuntimeError(f"YuNet model not found: {yunet}")
+            with yunet.open("rb") as model:
+                self.model_hashes["yunet"] = hashlib.file_digest(model, "sha256").hexdigest()
             detector = cv2.FaceDetectorYN.create(
                 str(yunet), "", (640, 640), 0.6, 0.3, 5000
             )
@@ -431,9 +443,11 @@ def embed_files(
 
     out: list[tuple[Path, list[float]]] = []
     dirty = False
+    models = getattr(embedder, "model_hashes", {})
+    prefix = f"{fingerprint(models)}:" if models else ""
     for file in files:
         try:
-            digest = hashlib.sha256(file.read_bytes()).hexdigest()
+            digest = prefix + hashlib.sha256(file.read_bytes()).hexdigest()
         except OSError:
             continue
         if digest in cache:

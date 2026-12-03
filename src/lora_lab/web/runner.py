@@ -11,6 +11,7 @@ from typing import Any
 from ..comfy.client import ComfyClient
 from ..config import load_project
 from ..db import Store
+from ..experiment import load_api, manifest
 from ..grid import expand
 from ..runner import run_jobs
 
@@ -102,15 +103,10 @@ class RunManager:
         self._append(f"generating {len(jobs)} images via {project.comfyui_url}")
 
         store = Store(project.db_path)
-        run_id = store.upsert_run(
-            project.grid.name,
-            "ui",
-            project.grid.profile,
-            {"jobs": len(jobs), "source": "ui"},
-        )
         client = ComfyClient(project.comfyui_url)
         try:
-            object_info = client.object_info()
+            _, api = load_api(project, client.object_info())
+            run_id = store.open_experiment(project.grid.name, manifest(project, api))
 
             def on_progress(message: str) -> None:
                 self.log.append(message)
@@ -127,7 +123,7 @@ class RunManager:
                 limit=None,
                 on_progress=on_progress,
                 should_cancel=self.cancel.is_set,
-                object_info=object_info,
+                api=api,
             )
             self._check_cancel()
             self._append(
@@ -154,7 +150,7 @@ class RunManager:
         profile: str | None = None,
         condition: str | None = None,
     ) -> None:
-        from ..scorers.run import build_default_scorers, score_run
+        from ..scorers.run import score_selection
 
         if not job_ids and run_id is None and lora_id is None:
             raise ValueError("Bitte abgeschlossene Jobs auswählen.")
@@ -194,22 +190,8 @@ class RunManager:
             else:
                 self._append("no VLM configured (VLM_JUDGE_URL / VLM_JUDGE_MODEL) — quality only")
 
-            scorers, identity_error = build_default_scorers(project, judge=judge, log=self._append)
-            if identity_error is not None:
-                self._append(f"identity skipped: {identity_error}")
-
-            counts = score_run(
-                project,
-                store,
-                scorers,
-                run_id=run_id,
-                lora_id=lora_id,
-                epoch=epoch,
-                strength=strength,
-                job_ids=job_ids,
-                subject=subject,
-                profile=profile,
-                condition=condition,
+            counts = score_selection(
+                project, store, rows, judge=judge, log=self._append,
                 skip_existing=only_missing,
                 on_progress=on_progress,
                 should_cancel=self.cancel.is_set,

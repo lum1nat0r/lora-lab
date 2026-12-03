@@ -24,7 +24,7 @@
 
 {% if pair %}
 {% set left, right = pair %}
-{% if scenario %}<p class="hint">Prompt: {{ scenario.render(project.subjects[left.subject].trigger if left.subject in project.subjects else '') }}</p>{% endif %}
+{% if prompt %}<p class="hint">Prompt: {{ prompt }}</p>{% endif %}
 <form method="post" action="/duel" id="duel-form">
   <input type="hidden" name="left_id" value="{{ left.id }}">
   <input type="hidden" name="right_id" value="{{ right.id }}">

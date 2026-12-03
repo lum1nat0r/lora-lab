@@ -28,7 +28,8 @@
   <input type="hidden" name="run" value="{{ selected or '' }}">
   <div class="review-image">
     <a href="/images/{{ image.path }}" target="_blank"><img src="/images/{{ image.path }}" alt="zu labelndes Bild"></a>
-    {% if scenario %}<p class="hint">Prompt: {{ scenario.render(project.subjects[image.subject].trigger if image.subject in project.subjects else '') }}</p>{% endif %}
+    {% if prompt %}<p class="hint">Prompt: {{ prompt }}</p>{% endif %}
+    {% if legacy %}<p class="hint">Alt-Run ohne eingefrorene Konfiguration: Die aktuellen Fragen werden angezeigt.</p>{% endif %}
   </div>
   <div>
     {% if scenario and scenario.attributes %}
@@ -69,7 +70,7 @@
   <tr>
     <td><strong>{{ 'Prompt (Adherence)' if kind == 'adherence' else 'Defekte' }}</strong></td>
     <td class="{{ 'ok' if info.status == 'ok' else ('fail' if info.status == 'rejected' else 'muted') }}">
-      {{ {'ok': 'vertrauenswürdig', 'weak': 'schwach', 'rejected': 'verworfen', 'uncalibrated': 'unkalibriert'}[info.status] }}
+      {{ {'ok': 'vertrauenswürdig', 'weak': 'schwach', 'rejected': 'verworfen', 'uncalibrated': 'unkalibriert', 'mixed': 'mehrere Judge-Versionen'}[info.status] }}
     </td>
     <td class="num">{{ '%.2f'|format(info.kappa) if info.kappa is not none else '–' }}</td>
     <td class="num">{{ '%.0f%%'|format(info.agreement * 100) if info.agreement is not none else '–' }}</td>

@@ -62,6 +62,7 @@ def create_app(
                 db.score_max_created_at(),
                 # gold labels move the judge gate
                 db.label_count(),
+                db.label_max_created_at(),
             )
             cached = state.report_cache.get(run_id)
             if cached is not None and cached[0] == key:

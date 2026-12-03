@@ -60,6 +60,8 @@ class Sample:
     defects: tuple[str, ...] = ()
     profile: str = "fast"
     condition: str = "lora"
+    render_context: str | None = None
+    score_provenance: dict[str, dict] = field(default_factory=dict)
 
 
 @dataclass
@@ -101,13 +103,19 @@ def ranking_weights(
     """Use one axis set for every scored image in an experiment cohort."""
     base = DEFAULT_WEIGHTS if weights is None else weights
     common: dict[tuple[str, str, str], dict[str, float]] = {}
+    provenance: dict[tuple, dict | None] = {}
     for sample in samples:
         available = {axis: weight for axis, weight in base.items()
                      if weight > 0 and getattr(sample, axis) is not None}
         if available:
             key = cohort(sample)
-            common[key] = {axis: weight for axis, weight in common.get(key, base).items()
-                           if axis in available}
+            axes = common[key] = {axis: weight for axis, weight in common.get(key, base).items()
+                                  if axis in available}
+            for axis in list(axes):
+                signature = sample.score_provenance.get(axis)
+                comparison_key = (*key, axis, sample.scenario if axis == "adherence" else None)
+                if provenance.setdefault(comparison_key, signature) != signature:
+                    del axes[axis]
     return common
 
 
@@ -287,26 +295,31 @@ def paired_difference(
 
     base = DEFAULT_WEIGHTS if weights is None else weights
 
-    def cell_means(samples: list[Sample]) -> dict[tuple, dict[str, float]]:
-        out: dict[tuple, dict[str, list[float]]] = {}
+    def cell_means(samples: list[Sample]) -> dict[tuple, dict[str, tuple[float, dict | None]]]:
+        out: dict[tuple, dict[str, list[tuple[float, dict | None]]]] = {}
         for sample in samples:
-            cell = out.setdefault((*cohort(sample), sample.scenario, sample.seed), {})
+            cell = out.setdefault((*cohort(sample), sample.render_context, sample.scenario, sample.seed), {})
             for axis, weight in base.items():
                 value = getattr(sample, axis)
                 if weight > 0 and value is not None:
-                    cell.setdefault(axis, []).append(value)
-        return {key: {axis: mean(values) for axis, values in cell.items()}
+                    cell.setdefault(axis, []).append((value, sample.score_provenance.get(axis)))
+        return {key: {axis: (mean(v for v, _ in values), values[0][1])
+                      for axis, values in cell.items()
+                      if all(provenance == values[0][1] for _, provenance in values)}
                 for key, cell in out.items()}
 
     left, right = cell_means(a), cell_means(b)
     by_scenario: dict[str, list[list[float]]] = {}
     axis_pairs = dict.fromkeys(base, 0)
     diffs = []
-    for key in sorted(left.keys() & right.keys()):
-        shared = {axis: base[axis] for axis in left[key] if axis in right[key]}
+    for key in sorted(left.keys() & right.keys(), key=str):
+        shared = {axis: base[axis] for axis in left[key]
+                  if axis in right[key] and left[key][axis][1] == right[key][axis][1]}
         if not shared:
             continue
-        diff = weighted(left[key], shared) - weighted(right[key], shared)
+        diff = weighted({axis: left[key][axis][0] for axis in shared}, shared) - weighted(
+            {axis: right[key][axis][0] for axis in shared}, shared,
+        )
         diffs.append(diff)
         by_scenario.setdefault(key[-2], []).append([diff])
         for axis in shared:

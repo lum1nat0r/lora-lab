@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from itertools import groupby
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, HTTPException, Request
@@ -14,7 +15,9 @@ from ..analyze.agreement import DEFECT_PREFIX, MIN_LABELS, REJECT_KAPPA, TRUST_K
 from ..analyze.report import gate_by_calibration, samples_from_store
 from ..analyze.stats import analyse_all, cohort, op_of, operating_point
 from ..analyze.tournament import pick_pair, render_cell, row_op, standings
+from ..config import ProjectConfig, WorkflowBindings
 from ..db import Store
+from ..experiment import comparison_context, run_project
 from ..scorers.defects import DEFECT_QUESTIONS, PROMPT_DEFECT_QUESTIONS
 
 # the label page shows the prompt, so a human can tick the prompt defects too
@@ -56,6 +59,26 @@ def _votes(store: Store, run_id: int | None) -> dict[tuple, list[tuple[str, str,
     return votes
 
 
+def _render_contexts(store: Store, rows: list[dict]) -> None:
+    by_run: dict[int, WorkflowBindings | None] = {}
+    for row in rows:
+        run_id = row["run_id"]
+        if run_id not in by_run:
+            snapshot = store.run_manifest(run_id)
+            by_run[run_id] = (WorkflowBindings.model_validate(snapshot["grid"]["bindings"])
+                              if snapshot else None)
+        row["render_context"] = comparison_context(row["prompt_json"], by_run[run_id])
+
+
+def _review_prompt(project: ProjectConfig, image: Any) -> str | None:
+    scenario = project.scenarios.get(image["scenario"])
+    if scenario is None:
+        return None
+    subject = project.subjects.get(image["subject"])
+    trigger = subject.trigger if subject else ""
+    return scenario.strip_trigger(trigger) if image["condition"] == "no_trigger" else scenario.render(trigger)
+
+
 # -- gold labels -----------------------------------------------------------
 @router.get("/label", response_class=HTMLResponse)
 def label_page(request: Request, run: str | None = None) -> HTMLResponse:
@@ -64,13 +87,15 @@ def label_page(request: Request, run: str | None = None) -> HTMLResponse:
     try:
         image = store.next_label_image(_run_id(store, run))
         image = dict(image) if image else None
+        snapshot = store.run_manifest(image["run_id"]) if image else None
+        project = run_project(state.project, snapshot)
         result = calibration(store)
         labelled = store.label_count()
         runs = [dict(r) for r in store.runs()]
     finally:
         store.close()
 
-    scenario = state.project.scenarios.get(image["scenario"]) if image else None
+    scenario = project.scenarios.get(image["scenario"]) if image else None
     return templates.TemplateResponse(
         request,
         "label.html",
@@ -78,6 +103,8 @@ def label_page(request: Request, run: str | None = None) -> HTMLResponse:
             "project": state.project,
             "image": image,
             "scenario": scenario,
+            "prompt": _review_prompt(project, image) if image else None,
+            "legacy": image is not None and snapshot is None,
             "defects": LABEL_DEFECTS,
             "calibration": result,
             "labelled": labelled,
@@ -126,28 +153,27 @@ def duel_page(request: Request, run: str | None = None) -> HTMLResponse:
     try:
         run_id = _run_id(store, run)
         rows = [dict(r) for r in store.images_for_run(run_id)]
+        _render_contexts(store, rows)
         votes = _votes(store, run_id)
         samples = gate_by_calibration(samples_from_store(store, run_id), calibration(store))
         results = analyse_all(samples, bootstrap=800)
         runs = [dict(r) for r in store.runs()]
+        # Without scores every operating point takes part.
+        finalists = {
+            operating_point(r) for _, group in groupby(results, key=cohort)
+            for r in list(group)[:FINALISTS]
+        } or None
+        pair = pick_pair(rows, [vote for group in votes.values() for vote in group], finalists)
+        project = run_project(state.project, store.run_manifest(pair[0]["run_id"])) if pair else state.project
     finally:
         store.close()
-
-    # acceptance is for the finalists of the automated ranking; without
-    # scores every operating point takes part
-    finalists = {
-        operating_point(r) for _, group in groupby(results, key=cohort)
-        for r in list(group)[:FINALISTS]
-    } or None
-    pair = pick_pair(rows, [vote for group in votes.values() for vote in group], finalists)
-    scenario = state.project.scenarios.get(pair[0]["scenario"]) if pair else None
     return templates.TemplateResponse(
         request,
         "duel.html",
         {
             "project": state.project,
             "pair": pair,
-            "scenario": scenario,
+            "prompt": _review_prompt(project, pair[0]) if pair else None,
             "standings": [(group, standings(items)) for group, items in sorted(votes.items())],
             "votes": sum(map(len, votes.values())),
             "finalists": sorted(finalists or ()),
@@ -182,6 +208,7 @@ async def duel_vote(request: Request) -> RedirectResponse:
         rows = [dict(r) for r in store.images_for_run(run_id, image_ids=(left_id, right_id))]
         if len(rows) != 2:
             return _back("/duel", run, err="Bild nicht gefunden")
+        _render_contexts(store, rows)
         left, right = rows
         if (render_cell(left) != render_cell(right) or row_op(left) == row_op(right)
                 or left["path"] == right["path"]):

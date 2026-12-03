@@ -94,7 +94,11 @@ bindings:
 ```
 
 The runner sets node modes from the binding rather than from node titles, and
-records the resulting prompt. A genuine bypass (`mode = 4`) is resolved by
+records the resulting prompt. New runs freeze the resolved grid, scenarios,
+subjects and API workflow in SQLite. An unchanged grid resumes its existing
+run; changed inputs get a separate run. An explicit `--run-name` cannot be
+reused with different inputs. The manifest references external model files;
+it does not archive checkpoints or datasets. A genuine bypass (`mode = 4`) is resolved by
 reconnecting the model chain, which also gives a real `base_only` baseline.
 
 ### Render profiles
@@ -147,7 +151,11 @@ every run. Attribute
 verdicts come from a local VLM over an OpenAI-compatible endpoint (vLLM,
 llama.cpp, Ollama, LM Studio) or from a JSON file (`--verdicts`) for offline or
 human review rounds. Refusals and malformed answers are counted per run, not
-raised.
+raised. Incomplete judge answers can be retried with “only missing scores.”
+Scores record the judge and checklist, or the effective reference embeddings
+and face models, as applicable. Reports use the latest score and its own
+metadata. Legacy results remain readable but their provenance is marked as
+unknown. A model replaced in place behind the same VLM name cannot be detected.
 
 The report ranks separately by subject, render profile and condition. Within
 one group it uses the same axes for every scored image, lists coverage per

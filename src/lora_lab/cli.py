@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import sys
@@ -14,12 +13,10 @@ from .comfy.client import ComfyClient, ComfyError
 from .comfy.workflow import (
     WorkflowError,
     describe,
-    is_ui_format,
-    load_workflow,
-    ui_to_api,
 )
 from .config import ProjectConfig, load_project
 from .db import Store
+from .experiment import load_api, manifest
 from .grid import expand, summary
 from .importers.fizgig import SafetensorsError, import_lora
 from .runner import build_prompt, run_jobs
@@ -167,17 +164,6 @@ def main(argv: list[str] | None = None) -> int:
 # --------------------------------------------------------------------------
 
 
-def _grid_hash(project: ProjectConfig) -> str:
-    path = project.root / "config" / "grid.yaml"
-    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
-
-
-def _load_api(project: ProjectConfig, object_info: dict | None):
-    workflow_path = project.path(project.grid.workflow_for(project.grid.profile))
-    raw = load_workflow(workflow_path)
-    return raw, (ui_to_api(raw, object_info) if is_ui_format(raw) else raw)
-
-
 def _doctor(project: ProjectConfig) -> int:
     print(f"root        {project.root}")
     print(f"comfyui     {project.comfyui_url}")
@@ -216,7 +202,7 @@ def _doctor(project: ProjectConfig) -> int:
             print(f"vlm         unreachable ({vlm_status['error']})")
 
     try:
-        raw, api = _load_api(project, object_info)
+        raw, api = load_api(project, object_info)
     except (WorkflowError, FileNotFoundError, json.JSONDecodeError) as exc:
         print(f"workflow    FAILED: {exc}", file=sys.stderr)
         return 2
@@ -435,46 +421,36 @@ def _generate(project: ProjectConfig, args: argparse.Namespace) -> int:
     scenario_list = project.scenario_list()
     jobs = expand(project.grid, scenario_list, project.subjects)
     run_name = args.run_name or project.grid.name
-    store = Store(project.db_path)
-    run_id = store.upsert_run(
-        run_name,
-        _grid_hash(project),
-        project.grid.profile,
-        {"scenarios": [s.id for s in scenario_list], "jobs": len(jobs)},
-    )
-
-    client = ComfyClient(project.comfyui_url)
-    object_info = None
-    if not args.offline and not args.dry_run:
-        try:
-            client.ping()
-            object_info = client.object_info()
-        except ComfyError as exc:
-            print(f"comfyui error: {exc}", file=sys.stderr)
-            return 2
-
     def progress(message: str) -> None:
         if not args.quiet:
             print(message, flush=True)
 
     try:
-        stats = run_jobs(
-            project,
-            store,
-            jobs,
-            client,
-            run_id=run_id,
-            limit=args.limit,
-            dry_run=args.dry_run,
-            on_progress=progress,
-            object_info=object_info,
-        )
+        with ComfyClient(project.comfyui_url) as client:
+            object_info = None
+            if not args.offline and not args.dry_run:
+                client.ping()
+                object_info = client.object_info()
+            _, api = load_api(project, object_info)
+            if args.dry_run:
+                for job in jobs[:args.limit]:
+                    _, job_hash = build_prompt(job, project, api)
+                    progress(f"plan  {job.label()}  {job_hash[:10]}")
+                return 0
+            with Store(project.db_path) as store:
+                run_id = store.open_experiment(
+                    run_name, manifest(project, api), explicit=args.run_name is not None,
+                )
+                stats = run_jobs(
+                    project, store, jobs, client, run_id=run_id, limit=args.limit,
+                    on_progress=progress, api=api,
+                )
+    except (ComfyError, WorkflowError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     except KeyboardInterrupt:
         print("\ninterrupted — rerun to continue (finished jobs are skipped)", file=sys.stderr)
         return 130
-    finally:
-        client.close()
-        store.close()
 
     print(
         f"done {stats.done} · skipped {stats.skipped} · failed {stats.failed}"
@@ -502,7 +478,7 @@ def _status(project: ProjectConfig) -> int:
 
 def _score(project: ProjectConfig, args: argparse.Namespace) -> int:
     from .scorers.adherence import JsonVerdicts
-    from .scorers.run import build_default_scorers, score_run
+    from .scorers.run import score_selection
 
     if not project.db_path.exists():
         print("no database yet — run `lora-lab generate` first", file=sys.stderr)
@@ -537,48 +513,33 @@ def _score(project: ProjectConfig, args: argparse.Namespace) -> int:
         )
         judge = vlm_judge
 
-    scorers, identity_error = build_default_scorers(
-        project,
-        log=print,
-        judge=judge,
-        identity=args.identity,
-        target_megapixels=args.target_megapixels,
-    )
-    if identity_error is not None:
-        print(str(identity_error), file=sys.stderr)
-        return 2
+    def progress(message: str) -> None:
+        if not args.quiet:
+            print(message, flush=True)
 
-    with Store(project.db_path) as store:
-        run_id = None
-        if args.run:
-            run = store.run_by_name(args.run)
-            if run is None:
+    try:
+        with Store(project.db_path) as store:
+            run = store.run_by_name(args.run) if args.run else None
+            if args.run and run is None:
                 print(f"unknown run: {args.run}", file=sys.stderr)
                 return 2
-            run_id = int(run["id"])
-
-        def progress(message: str) -> None:
-            if not args.quiet:
-                print(message, flush=True)
-
-        counts = score_run(
-            project,
-            store,
-            scorers,
-            run_id=run_id,
-            limit=args.limit,
-            skip_existing=args.only_missing,
-            on_progress=progress,
-            workers=args.workers,
-        )
-
-    if vlm_judge is not None:
-        stats = vlm_judge.stats
-        print(
-            f"vlm        {stats['parsed']}/{stats['requests']} parsed · "
-            f"{stats['refused']} refused · {stats['errors']} errors"
-        )
-        vlm_judge.close()
+            rows = store.images_for_run(int(run["id"]) if run else None)[:args.limit]
+            counts = score_selection(
+                project, store, rows, judge=judge, identity=args.identity, strict_identity=True,
+                target_megapixels=args.target_megapixels, log=print,
+                skip_existing=args.only_missing, on_progress=progress, workers=args.workers,
+            )
+    except RuntimeError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    finally:
+        if vlm_judge is not None:
+            stats = vlm_judge.stats
+            print(
+                f"vlm        {stats['parsed']}/{stats['requests']} parsed · "
+                f"{stats['refused']} refused · {stats['errors']} errors"
+            )
+            vlm_judge.close()
 
     print(" · ".join(f"{axis} {value}" for axis, value in sorted(counts.items())))
     return 0

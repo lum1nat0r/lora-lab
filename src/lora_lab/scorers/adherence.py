@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from ..experiment import fingerprint
 from .base import ImageRef, Score
 
 
@@ -74,6 +75,16 @@ def weighted_adherence(
     }
 
 
+def judge_inputs(judge: Judge) -> dict:
+    return getattr(judge, "provenance", {
+        "name": getattr(judge, "name", type(judge).__name__), "version": getattr(judge, "version", None),
+    })
+
+
+def checklist_id(attributes: Sequence[Any]) -> str:
+    return fingerprint([(a.id, a.question, getattr(a, "weight", 1.0)) for a in attributes])
+
+
 class AdherenceScorer:
     name = "adherence"
     version = "v1"
@@ -82,6 +93,10 @@ class AdherenceScorer:
     def __init__(self, judge: Judge, attributes_by_scenario: dict[str, list[Any]]) -> None:
         self.judge = judge
         self.attributes_by_scenario = attributes_by_scenario
+
+    def provenance(self, image: ImageRef) -> dict:
+        return {"judge": judge_inputs(self.judge),
+                "checklist": checklist_id(self.attributes_by_scenario.get(image.scenario, []))}
 
     def score(self, image: ImageRef) -> list[Score]:
         attributes = self.attributes_by_scenario.get(image.scenario)
@@ -98,6 +113,7 @@ class AdherenceScorer:
         verdicts = self.judge.judge(image, attributes)
         value, meta = weighted_adherence(verdicts, attributes)
         meta["judge"] = self.judge.name
+        meta["retryable"] = bool(meta["missing"])
         return [
             Score(
                 axis="adherence",
@@ -117,10 +133,14 @@ class JsonVerdicts:
     name: str = "json-verdicts"
     version: str = "v1"
     _data: dict[str, dict[str, bool | None]] = field(default_factory=dict, init=False)
+    provenance: dict = field(init=False)
 
     def __post_init__(self) -> None:
         raw = json.loads(Path(self.path).read_text(encoding="utf-8"))
         self._data = {str(k): dict(v) for k, v in raw.items()}
+        self.provenance = {
+            "name": self.name, "version": self.version, "verdicts": fingerprint(self._data),
+        }
 
     def judge(
         self, image: ImageRef, attributes: Sequence[Any], prompt: str | None = None
