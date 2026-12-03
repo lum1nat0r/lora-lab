@@ -24,6 +24,7 @@ def load_api(project: ProjectConfig, object_info: dict | None) -> tuple[dict, di
 def manifest(project: ProjectConfig, api: dict) -> dict:
     return {
         "version": 1,
+        "comfy_backend": fingerprint(project.comfyui_url.rstrip("/")),
         "grid": project.grid.model_dump(mode="json"),
         "subjects": {key: s.model_dump(mode="json") for key, s in project.subjects.items()},
         "scenarios": {s.id: s.model_dump(mode="json") for s in project.scenario_list()},

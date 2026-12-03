@@ -329,12 +329,14 @@ class Store:
         self.conn.commit()
         return True
 
+    def job_prompt_id(self, job_id: int) -> str | None:
+        return self.conn.execute("SELECT prompt_id FROM jobs WHERE id=?", (job_id,)).fetchone()[0]
+
     def set_status(
         self, job_id: int, status: str, *, prompt_id: str | None = None, error: str | None = None
     ) -> None:
         self.conn.execute(
-            "UPDATE jobs SET status=?, prompt_id=COALESCE(?, prompt_id), error=?, updated_at=?"
-            " WHERE id=?",
+            "UPDATE jobs SET status=?, prompt_id=?, error=?, updated_at=? WHERE id=?",
             (status, prompt_id, error, time.time(), job_id),
         )
 

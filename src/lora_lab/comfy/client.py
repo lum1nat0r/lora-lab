@@ -1,4 +1,4 @@
-"""Minimal ComfyUI HTTP client (queue, history, view, free)."""
+"""Minimal ComfyUI HTTP client (queue, history, view)."""
 
 from __future__ import annotations
 
@@ -15,12 +15,21 @@ class ComfyError(RuntimeError):
     pass
 
 
+class ComfyUnavailable(ComfyError):
+    """The known remote state is unchanged; do not re-submit automatically."""
+
+
+class ComfyRenderFailed(ComfyError):
+    """History confirms the prompt finished unsuccessfully."""
+
+
 class ComfyClient:
-    def __init__(self, base_url: str, timeout: float = 60.0) -> None:
+    def __init__(
+        self, base_url: str, timeout: float = 60.0, *, transport: httpx.BaseTransport | None = None
+    ) -> None:
         self.base_url = base_url.rstrip("/")
-        self.timeout = timeout
         self.client_id = uuid.uuid4().hex
-        self._client = httpx.Client(base_url=self.base_url, timeout=timeout)
+        self._client = httpx.Client(base_url=self.base_url, timeout=timeout, transport=transport)
 
     # -- lifecycle ---------------------------------------------------------
     def close(self) -> None:
@@ -34,35 +43,55 @@ class ComfyClient:
 
     # -- endpoints ---------------------------------------------------------
     def ping(self) -> dict[str, Any]:
-        try:
-            response = self._client.get("/system_stats")
-            response.raise_for_status()
-        except httpx.HTTPError as exc:
-            raise ComfyError(f"ComfyUI not reachable at {self.base_url}: {exc}") from exc
-        return response.json()
+        return self._get_json("/system_stats")
 
     def object_info(self) -> dict[str, Any]:
-        response = self._client.get("/object_info")
-        response.raise_for_status()
-        return response.json()
+        return self._get_json("/object_info")
+
+    def _get_json(self, path: str) -> dict[str, Any]:
+        try:
+            response = self._client.get(path)
+            response.raise_for_status()
+            data = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise ComfyUnavailable(f"ComfyUI {path}: {exc}") from exc
+        if not isinstance(data, dict):
+            raise ComfyUnavailable(f"ComfyUI {path}: expected a JSON object")
+        return data
 
     def queue_prompt(self, prompt: dict[str, Any]) -> str:
         payload = {"prompt": prompt, "client_id": self.client_id}
-        response = self._client.post("/prompt", json=payload)
-        if response.status_code >= 400:
-            raise ComfyError(_format_error(response))
-        data = response.json()
-        prompt_id = data.get("prompt_id")
-        if not prompt_id:
-            raise ComfyError(f"ComfyUI did not return a prompt_id: {data}")
-        return str(prompt_id)
+        try:
+            response = self._client.post("/prompt", json=payload)
+            if 400 <= response.status_code < 500:
+                raise ComfyError(_format_error(response))
+            response.raise_for_status()
+            data = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise ComfyUnavailable(f"ComfyUI did not confirm submission: {exc}") from exc
+        prompt_id = data.get("prompt_id") if isinstance(data, dict) else None
+        if not isinstance(prompt_id, str) or not prompt_id:
+            raise ComfyUnavailable("ComfyUI did not confirm submission with a prompt ID")
+        return prompt_id
 
     def history(self, prompt_id: str) -> dict[str, Any] | None:
-        response = self._client.get(f"/history/{prompt_id}")
-        response.raise_for_status()
-        data = response.json()
-        entry = data.get(prompt_id)
-        return entry if entry else None
+        return self._get_json(f"/history/{prompt_id}").get(prompt_id)
+
+    def knows_prompt(self, prompt_id: str) -> bool:
+        queue = self._get_json("/queue")
+        if not all(isinstance(queue.get(key), list) for key in ("queue_running", "queue_pending")):
+            raise ComfyUnavailable("ComfyUI returned an unrecognized queue; saved prompt retained")
+        queued = queue["queue_running"] + queue["queue_pending"]
+        return any(isinstance(item, list) and len(item) > 1 and item[1] == prompt_id
+                   for item in queued) or self.history(prompt_id) is not None
+
+    def cancel_pending(self, prompt_id: str) -> None:
+        """Remove only this ID from the waiting queue; never interrupt the GPU globally."""
+        try:
+            response = self._client.post("/queue", json={"delete": [prompt_id]})
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise ComfyUnavailable(f"ComfyUI could not cancel queued prompt {prompt_id}: {exc}") from exc
 
     def wait(
         self,
@@ -71,47 +100,35 @@ class ComfyClient:
         poll: float = 1.5,
         timeout: float = 1800.0,
         should_cancel: Callable[[], bool] | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | None:
         deadline = time.monotonic() + timeout
+        last_error = None
         while time.monotonic() < deadline:
             if should_cancel is not None and should_cancel():
-                self.interrupt()
-                raise ComfyError("cancelled")
-            entry = self.history(prompt_id)
-            if entry:
-                status = entry.get("status") or {}
-                state = status.get("status_str")
-                if state == "error":
-                    raise ComfyError(f"prompt {prompt_id} failed: {_status_messages(status)}")
-                if state == "success" or entry.get("outputs"):
-                    return entry
-            if should_cancel is not None and should_cancel():
-                self.interrupt()
-                raise ComfyError("cancelled")
-            time.sleep(poll)
-        raise ComfyError(f"prompt {prompt_id} timed out after {timeout:.0f}s")
-
-    def interrupt(self) -> None:
-        """Ask ComfyUI to abort the currently running prompt."""
-
-        try:
-            self._client.post("/interrupt")
-        except httpx.HTTPError:
-            pass
+                return None
+            try:
+                entry = self.history(prompt_id)
+            except ComfyUnavailable as exc:
+                last_error = exc
+            else:
+                if entry:
+                    status = entry.get("status") or {}
+                    state = status.get("status_str")
+                    if state == "error":
+                        raise ComfyRenderFailed(f"prompt {prompt_id} failed: {_status_messages(status)}")
+                    if state == "success" or entry.get("outputs"):
+                        return entry
+            time.sleep(min(poll, max(0, deadline - time.monotonic())))
+        raise ComfyUnavailable(f"prompt {prompt_id} not confirmed after {timeout:.0f}s") from last_error
 
     def view(self, filename: str, subfolder: str = "", type_: str = "output") -> bytes:
         params = {"filename": filename, "subfolder": subfolder, "type": type_}
-        response = self._client.get("/view", params=params)
-        response.raise_for_status()
+        try:
+            response = self._client.get("/view", params=params)
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise ComfyUnavailable(f"Could not fetch rendered image: {exc}") from exc
         return response.content
-
-    def free(self, unload_models: bool = True) -> None:
-        """Ask ComfyUI to release VRAM before the next phase."""
-
-        self._client.post(
-            "/free",
-            json={"unload_models": unload_models, "free_memory": True},
-        )
 
 
 def _format_error(response: httpx.Response) -> str:

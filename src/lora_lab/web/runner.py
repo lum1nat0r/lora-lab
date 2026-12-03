@@ -130,10 +130,6 @@ class RunManager:
                 f"finished: {stats.done} done · {stats.skipped} skipped · {stats.failed} failed"
             )
         finally:
-            try:
-                client.free()
-            except Exception:
-                pass
             client.close()
             store.close()
 

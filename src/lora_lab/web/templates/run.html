@@ -34,12 +34,12 @@
     <button class="primary" type="submit" data-run-button {% if snapshot.running %}disabled{% endif %}>Generieren</button>
   </form>
   <form method="post" action="/run/stop">
-    <button class="danger" type="submit" id="run-stop" {% if not snapshot.running %}disabled{% endif %}>Stoppen</button>
+    <button class="danger" type="submit" id="run-stop" {% if not snapshot.running %}disabled{% endif %}>Pausieren</button>
   </form>
   <a class="button" href="/report">Zum Report →</a>
 </div>
 <p class="hint">Der Limit-Wert begrenzt nur diesen Start (Smoke-Test). Leer lassen oder 0
-  rendert das ganze Grid.</p>
+  rendert das ganze Grid. Beim Pausieren kann ein bereits rechnender ComfyUI-Prompt fertig werden.</p>
 
 <div id="run-live" data-finished-at="{{ snapshot.finished_at or '' }}">
   <h2>Fortschritt</h2>

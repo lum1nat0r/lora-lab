@@ -6,12 +6,13 @@ import hashlib
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 from PIL import Image
 
-from .comfy.client import ComfyClient, ComfyError
+from .comfy.client import ComfyClient, ComfyError, ComfyRenderFailed, ComfyUnavailable
 from .comfy.workflow import (
     bypass_lora,
     drop_nodes,
@@ -105,39 +106,52 @@ def run_jobs(
             continue
 
         job_id = store.add_job(run_id, job_hash, job, prompt)
-        store.set_status(job_id, "running")
-        # commit each burst right away: the SQLite write lock must not be held
-        # while ComfyUI renders (the web UI edits config in parallel)
         store.commit()
-
-        attempt = 0
-        while True:
-            attempt += 1
-            try:
-                prompt_id = client.queue_prompt(prompt)
-                entry = (
-                    client.wait(prompt_id, should_cancel=should_cancel)
-                    if should_cancel is not None
-                    else client.wait(prompt_id)
-                )
-                _save_outputs(project, store, job_id, job, job_hash, entry, images_root, client)
-                store.set_status(job_id, "done", prompt_id=prompt_id)
+        prompt_id = store.job_prompt_id(job_id)
+        try:
+            if prompt_id and not client.knows_prompt(prompt_id):
+                prompt_id = None  # ComfyUI no longer has it queued or in history
+            for attempt in range(retries + 1):
+                if should_cancel is not None and should_cancel():
+                    store.set_status(job_id, "pending", prompt_id=prompt_id)
+                    store.commit()
+                    return stats
+                if not prompt_id:
+                    prompt_id = client.queue_prompt(prompt)
+                # Persist the accepted ID before the first history request.
+                store.set_status(job_id, "running", prompt_id=prompt_id)
                 store.commit()
+                try:
+                    entry = client.wait(prompt_id, should_cancel=should_cancel)
+                except ComfyRenderFailed:
+                    prompt_id = None
+                    if attempt == retries:
+                        raise
+                    store.set_status(job_id, "pending")
+                    store.commit()
+                    time.sleep(2.0 * (attempt + 1))
+                    continue
+                if entry is None:
+                    client.cancel_pending(prompt_id)
+                    store.set_status(job_id, "pending", prompt_id=prompt_id, error="paused")
+                    store.commit()
+                    return stats
+                with store.conn:
+                    _save_outputs(project, store, job_id, job, job_hash, entry, images_root, client)
+                    store.set_status(job_id, "done", prompt_id=prompt_id)
                 stats.done += 1
                 _progress(on_progress, f"done  {job.label()}")
                 break
-            except (ComfyError, OSError) as exc:
-                if should_cancel is not None and should_cancel():
-                    store.set_status(job_id, "pending", error="cancelled")
-                    store.commit()
-                    return stats
-                if attempt > retries:
-                    store.set_status(job_id, "failed", error=str(exc))
-                    store.commit()
-                    stats.failed += 1
-                    _progress(on_progress, f"FAIL  {job.label()}: {exc}")
-                    break
-                time.sleep(2.0 * attempt)
+        except (ComfyUnavailable, OSError, KeyboardInterrupt) as exc:
+            # Keep the accepted ID for retrying the wait or saving outputs after restart.
+            store.set_status(job_id, "pending", prompt_id=prompt_id, error=str(exc) or "paused")
+            store.commit()
+            raise
+        except ComfyError as exc:
+            store.set_status(job_id, "failed", error=str(exc))
+            store.commit()
+            stats.failed += 1
+            _progress(on_progress, f"FAIL  {job.label()}: {exc}")
 
         if limit is not None and stats.done + stats.failed >= limit:
             break
@@ -163,36 +177,31 @@ def _save_outputs(
     if not refs:
         raise ComfyError("ComfyUI returned no images")
 
-    target_dir = images_root / job.prefix() / job_hash
+    target_dir = (images_root / job.prefix() / job_hash).resolve()
+    if not target_dir.is_relative_to(images_root.resolve()):
+        raise ComfyError("Invalid image directory for job")
     target_dir.mkdir(parents=True, exist_ok=True)
 
+    saved = []
     for idx, ref in enumerate(refs):
         filename = ref.get("filename") or f"image_{idx}.png"
         subfolder = ref.get("subfolder") or ""
         type_ = ref.get("type") or "output"
+        if Path(filename).name != filename or filename in ("", ".", ".."):
+            raise ComfyError("ComfyUI returned an invalid image filename")
         data = client_view(project, client, filename, subfolder, type_)
-        path = target_dir / filename
-        path.write_bytes(data)
+        with Image.open(BytesIO(data)) as im:
+            width, height = im.size
+            im.verify()
+        path = target_dir / f"{idx}-{filename}"
+        tmp = path.with_suffix(path.suffix + ".part")
+        tmp.write_bytes(data)
+        tmp.replace(path)
 
-        width = height = None
-        try:
-            with Image.open(path) as im:
-                width, height = im.size
-        except Exception:  # pragma: no cover - corrupt file, keep going
-            pass
-
-        store.add_image(
-            job_id=job_id,
-            idx=idx,
-            filename=filename,
-            subfolder=subfolder,
-            type_=type_,
-            path=str(path.relative_to(project.data_dir)),
-            sha256=hashlib.sha256(data).hexdigest(),
-            width=width,
-            height=height,
-            size=len(data),
-        )
+        saved.append((idx, filename, subfolder, type_, str(path.relative_to(project.data_dir.resolve())),
+                      hashlib.sha256(data).hexdigest(), width, height, len(data)))
+    for image in saved:
+        store.add_image(job_id, *image)
 
 
 def client_view(
@@ -209,8 +218,9 @@ def client_view(
     """
 
     if project.comfy_output_dir:
-        candidate = project.comfy_output_dir / subfolder / filename
-        if candidate.exists():
+        root = project.comfy_output_dir.resolve()
+        candidate = (root / subfolder / filename).resolve()
+        if candidate.is_relative_to(root) and candidate.is_file():
             return candidate.read_bytes()
 
     return client.view(filename, subfolder, type_)

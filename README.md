@@ -22,7 +22,9 @@ one scenario can be systematically harder than another. lora-lab instead:
 - **balanced grid** — every combination of LoRA, epoch, strength, scenario and
   seed, with the *same* seeds across all LoRAs
 - **idempotency** — every job has a hash over all render-relevant parameters; an
-  interrupted run resumes where it stopped
+  interrupted run resumes where it stopped. The saved ComfyUI prompt ID is
+  reused if the server still knows it. Stop removes only lora-lab's queued
+  prompt; a prompt already executing may finish safely in ComfyUI
 - **separate axes** — subject fidelity, prompt adherence, defects, stability,
   robustness; never one blended grade
 - **confidence** — ranking uses a lower confidence bound, not a mean
