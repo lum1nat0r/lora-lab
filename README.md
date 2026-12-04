@@ -25,8 +25,9 @@ one scenario can be systematically harder than another. lora-lab instead:
   interrupted run resumes where it stopped. The saved ComfyUI prompt ID is
   reused if the server still knows it. Stop removes only lora-lab's queued
   prompt; a prompt already executing may finish safely in ComfyUI
-- **separate axes** — subject fidelity, prompt adherence, defects, stability,
-  robustness; never one blended grade
+- **separate measurements** — the report shows face fidelity, prompt adherence
+  and image quality alongside the combined score. Defects, stability and
+  robustness are reported separately, not averaged into that score
 - **confidence** — ranking uses a lower confidence bound, not a mean
 
 ## Quick start
@@ -163,7 +164,7 @@ lora-lab serve                  web dashboard
 
 ## Scoring
 
-Each image gets separate axes, never one blended grade:
+Each image is scored on the following axes:
 
 | Axis | Source | Missing data |
 |---|---|---|
@@ -187,10 +188,20 @@ and face models, as applicable. Reports use the latest score and its own
 metadata. Legacy results remain readable but their provenance is marked as
 unknown. A model replaced in place behind the same VLM name cannot be detected.
 
-The report ranks separately by subject, render profile and condition. Within
-one group it uses the same axes for every scored image, lists coverage per
-candidate in the dashboard, and weights scenarios equally. It ranks by a
-two-level cluster bootstrap lower bound.
+### Reading the ranking
+
+Compare settings within the same subject, render profile and condition. By
+default, each image's combined score weights face fidelity at 45%, prompt
+adherence at 35% and image quality at 20%. Only axes measured comparably
+across the group count. For example, if face fidelity is unavailable for one
+scored image, the whole group uses prompt and quality in a 35:20 ratio;
+the missing face score is not a zero.
+
+**Gesamt** is the mean combined score for a setting, with each scenario
+counting equally. **Rank** is determined by the lower bound of the 95% bootstrap
+interval (LCB): higher is better, with the mean breaking ties. The interval is estimated by
+resampling scenarios and then seeds within them. A setting can therefore rank
+first without the highest mean; the bound is not a minimum for future images.
 
 ### Trusting the judge
 

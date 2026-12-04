@@ -79,7 +79,7 @@
   <details class="help-box">
     <summary>Wie entsteht der Gesamt-Score?</summary>
     <p>Bildqualität misst Auflösung und Schärfe. Ein Vision-Sprachmodell (VLM) prüft Prompt-Merkmale und Bildfehler. Gesichtstreue wird separat anhand von Referenzbildern gemessen.</p>
-    <p>Der Gesamt-Score nutzt nur die gemeinsamen, kompatiblen Achsen pro Vergleichsgruppe. Die Standardgewichte (45/35/20) gelten, wenn alle drei Achsen vergleichbar sind.</p>
+    <p>Pro Bild zählen standardmäßig 45 % Gesichtstreue, 35 % Prompt-Treue und 20 % Bildqualität. Fehlt etwa ein vergleichbarer Gesichtswert, zählen für die ganze Gruppe nur Prompt und Qualität im Verhältnis 35:20. Ein fehlender Wert zählt nicht als null. Defekte werden separat ausgewiesen.</p>
   </details>
   {% if payload.samples < payload.total_images %}
   <p class="hint">Bilder ohne vergleichbare Scores kannst du unten trotzdem direkt vergleichen.</p>
@@ -108,7 +108,7 @@
         <span class="pill">{{ best.subject }} · {{ best.profile }} · {{ best.condition }}</span>
       </div>
       <div class="winner-metrics">
-        <div><span class="muted">Gesamt-Score:</span> <strong>{{ '%.0f%%'|format(best.mean * 100) }}</strong> <span class="muted">(sicher ≥ {{ '%.0f%%'|format(best.lcb * 100) }})</span></div>
+        <div><span class="muted">Gesamt-Score:</span> <strong>{{ '%.0f%%'|format(best.mean * 100) }}</strong> <span class="muted">(untere Konfidenzgrenze: {{ '%.0f%%'|format(best.lcb * 100) }})</span></div>
         <div><span class="muted">Brauchbare Bilder:</span> <strong class="ok">{{ '%.0f%%'|format(best.yield_rate * 100) }}</strong></div>
         <div><span class="muted">Ausfälle:</span> <strong class="{{ 'fail' if best.fail_rate > 0 else 'muted' }}">{{ '%.0f%%'|format(best.fail_rate * 100) }}</strong></div>
         <div><span class="muted">Getestet:</span> <strong>{{ best.n }} Bilder</strong> in {{ best.scenarios }} Szenarien</div>
@@ -150,17 +150,17 @@
     <span id="reference-label" role="status"></span>
     <button id="reference-clear" class="btn-sm" type="button" onclick="setPersonalReference(null)" hidden>Referenz entfernen</button>
   </div>
-  <p class="hint">Platzierungen gelten nur innerhalb desselben Subjekts, Profils und derselben Bedingung. Die Abdeckung zeigt gemessene Bilder je Achse; in den Gesamtwert gehen nur durchgängig gemessene Achsen ein.</p>
+  <p class="hint">Platzierungen gelten nur innerhalb desselben Subjekts, Profils und derselben Bedingung. „Gesamt“ ist der Mittelwert, bei dem jedes Szenario gleich zählt. Für den Rang entscheidet die untere Grenze des 95-%-Konfidenzintervalls (LCB): Je höher, desto besser. Erst bei gleicher Grenze entscheidet der Mittelwert.</p>
   <div class="table-scroll" role="region" aria-label="Ranking" tabindex="0">
   <table>
     <tr>
       <th title="Platzierung nach unterer Sicherheitsgrenze (LCB95)">#</th>
       <th>LoRA · Epoche · Stärke</th>
       <th title="Gewichteter Durchschnitt über alle Szenarien (0–100%)">Gesamt</th>
-      <th title="Untere 95%-Konfidenzgrenze: Wert, den die LoRA auch bei ungünstigen Seeds/Szenarien mindestens erreicht">Sicher ≥ (LCB)</th>
-      <th title="Gesichtsähnlichkeit zu den Referenzfotos (ArcFace, 45% Gewicht)">Gesicht</th>
-      <th title="Wurden die Szenario-Details im Bild umgesetzt? (VLM-Judge, 35% Gewicht)">Prompt</th>
-      <th title="Technische Bildqualität: Schärfe, Belichtung, keine Artefakte (20% Gewicht)">Qualität</th>
+      <th title="Untere Grenze des geschätzten Intervalls für den Mittelwert, kein Mindestwert für einzelne Bilder">Untergrenze (LCB)</th>
+      <th title="Gesichtsähnlichkeit zu den Referenzfotos (ArcFace)">Gesicht</th>
+      <th title="Wurden die Szenario-Details im Bild umgesetzt? (VLM-Judge)">Prompt</th>
+      <th title="Technische Bildqualität aus Auflösung und Schärfe">Qualität</th>
       <th title="Anteil der Bilder, die alle Mindestwerte bestehen (Gesicht ≥ 60%, Prompt ≥ 80%, Qualität ≥ 30%)">Treffer</th>
       <th title="Anteil unbrauchbarer Bilder (defekt, falsche Gesichtsanzahl oder Gesicht < 20%)">Ausfälle</th>
       <th title="Schwächstes Fünftel der Szenarien (Robustheit) / Gleichmäßigkeit über Seeds (Stabilität)">Konstanz</th>
