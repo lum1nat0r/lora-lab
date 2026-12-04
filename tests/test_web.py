@@ -2,6 +2,7 @@ from pathlib import Path
 from threading import Event
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -159,11 +160,8 @@ def test_report_payload_is_cached_until_data_changes(root, tmp_path, monkeypatch
     assert third["total_images"] == first["total_images"]
 
 
-def test_score_selected_completed_jobs(root, tmp_path, monkeypatch) -> None:
+def test_score_progress_disables_actions(root, tmp_path, monkeypatch) -> None:
     project = _seed(root, tmp_path, scored=False)
-    with Store(project.db_path) as store:
-        first, second, unselected, unfinished = store.images_for_run()
-        store.set_status(unfinished["job_id"], "failed")
 
     started, release = Event(), Event()
 
@@ -182,54 +180,28 @@ def test_score_selected_completed_jobs(root, tmp_path, monkeypatch) -> None:
     app = create_app(project)
     client = TestClient(app)
 
-    page = client.get("/run").text
-    assert '<details class="card">\n      <summary>smoke · 3 Jobs</summary>' in page
-    for row in (first, second, unselected):
-        assert f'name="job_id" value="{row["job_id"]}"' in page
-    assert f'name="job_id" value="{unfinished["job_id"]}"' not in page
-
-    def finish():
-        app.state.lora.runner._thread.join(timeout=5)
-        status = client.get("/api/run").json()
-        assert not status["running"]
-        return status
-
-    assert "err=" in client.post("/run/score", follow_redirects=False).headers["location"]
-    assert client.get("/api/run").json()["kind"] is None
-
-    client.post("/run/score", data={"job_id": [first["job_id"], unfinished["job_id"]]})
-    assert "nicht abgeschlossen" in finish()["error"]
-    assert not started.is_set()
-
-    selected = {"job_id": [first["job_id"], second["job_id"]]}
     try:
-        client.post("/run/score", data=selected)
+        response = client.post("/run/score", data={"run": "smoke", "mode": "missing"},
+                               follow_redirects=False)
+        assert response.headers["location"].endswith("#run-live")
         assert started.wait(5)
         status = client.get("/api/run").json()
         assert status["running"]
-        assert status["progress"] == {"done": 0, "total": 2}
+        assert status["progress"] == {"done": 0, "total": 4}
+        page = client.get("/run").text
+        assert page.count('name="mode" value="missing" data-run-button disabled') == 2
+        assert page.count('name="mode" value="force" data-run-button disabled') == 2
     finally:
         release.set()
-    status = finish()
-    assert status["error"] is None
-    assert status["progress"] == {"done": 2, "total": 2}
-    assert client.get("/run").text.count('class="num">1 / 1') == 2
-    with Store(project.db_path) as store:
-        assert {row["id"] for row in store.scored_images() if row["quality"] is not None} == {
-            first["id"],
-            second["id"],
-        }
-
-    started.clear()
-    client.post("/run/score", data=selected)
-    assert sum(line.startswith("skip (already scored)") for line in finish()["log"]) == 2
-    assert not started.is_set()
-    client.post("/run/score", data={**selected, "force": "1"})
-    assert finish()["error"] is None
-    assert started.is_set()
+        app.state.lora.runner._thread.join(timeout=5)
+    status = client.get("/api/run").json()
+    assert status["error"] is None and not status["running"]
+    assert status["progress"] == {"done": 4, "total": 4}
 
 
-def test_score_missing_shortcut_is_scoped_to_completed_jobs(root, tmp_path, monkeypatch):
+@pytest.mark.parametrize("mode", ["missing", "force"])
+@pytest.mark.parametrize("all_runs", [False, True])
+def test_score_actions_are_scoped_to_completed_jobs(root, tmp_path, monkeypatch, mode, all_runs):
     project = _seed(root, tmp_path, scored=False)
     project.vlm_url = None
     monkeypatch.delenv("VLM_JUDGE_URL", raising=False)
@@ -238,7 +210,7 @@ def test_score_missing_shortcut_is_scoped_to_completed_jobs(root, tmp_path, monk
     with Store(project.db_path) as store:
         run = store.run_by_name("smoke")["id"]
         rows = store.images_for_run(run)
-        already, missing, _, failed = [row["id"] for row in rows]
+        already, missing, third, failed = [row["id"] for row in rows]
         score_run(project, store, [HealthScorer()], job_ids=[rows[0]["job_id"]])
         store.set_status(rows[-1]["job_id"], "failed")
         other = store.upsert_run("other", "hash", "fast", {})
@@ -246,22 +218,36 @@ def test_score_missing_shortcut_is_scoped_to_completed_jobs(root, tmp_path, monk
         other_job = store.add_job(other, "different", job, {})
         store.add_image(other_job, 0, "frame.png", "", "output", rows[0]["path"], None, 1, 1, 1)
         store.set_status(other_job, "done")
+        empty = store.upsert_run("empty", "hash", "fast", {})
+        store.set_status(store.add_job(empty, "empty", job, {}), "done")
+        other_image = store.images_for_run(other)[0]["id"]
 
     app = create_app(project)
     client = TestClient(app)
-    assert 'name="missing_run" value="smoke"' in client.get("/run").text
-    assert "err=" in client.post("/run/score", data={"missing_run": "unknown"},
-                                 follow_redirects=False).headers["location"]
-    # The per-run shortcut ignores manual selections and the force checkbox.
-    client.post("/run/score", data={"missing_run": "smoke", "force": "1", "job_id": str(other_job)})
+    page = client.get("/run").text
+    for label in ("Fehlende Scores für alle Runs berechnen", "Alle Runs neu berechnen",
+                  "Fehlende Scores berechnen", "Alle neu bewerten"):
+        assert label in page
+    assert 'name="run" value="smoke"' in page and 'name="run" value="other"' in page
+    assert 'name="run" value="empty"' not in page and 'name="job_id"' not in page
+
+    for invalid in ({}, {"mode": mode}, {"all_runs": "1", "mode": "invalid"},
+                    {"run": "unknown", "mode": mode},
+                    {"run": "smoke", "all_runs": "1", "mode": mode}):
+        response = client.post("/run/score", data=invalid, follow_redirects=False)
+        assert "err=" in response.headers["location"]
+    assert client.get("/api/run").json()["kind"] is None
+
+    scope = {"all_runs": "1"} if all_runs else {"run": "smoke"}
+    client.post("/run/score", data={"mode": mode, **scope})
     app.state.lora.runner._thread.join(timeout=5)
     status = client.get("/api/run").json()
     assert status["error"] is None and not status["running"]
-    assert sum(line.startswith("skip (already scored)") for line in status["log"]) == 1
+    assert sum(line.startswith("skip (already scored)") for line in status["log"]) == (mode == "missing")
     with Store(project.db_path) as store:
-        scores = {row["id"]: row["quality"] for row in store.scored_images()}
-    assert scores[already] is not None and scores[missing] is not None
-    assert scores[failed] is None and scores[max(scores)] is None
+        scored = {row["id"] for row in store.scored_images() if row["quality"] is not None}
+    assert failed not in scored
+    assert scored == {already, missing, third} | ({other_image} if all_runs else set())
 
 
 def test_smoke_and_resume_render_plan(root, tmp_path, monkeypatch):

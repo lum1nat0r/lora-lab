@@ -26,14 +26,15 @@ def _state(request: Request):
 
 
 def _flash(
-    url: str, *, ok: str | None = None, err: str | None = None, render_run: str | None = None
+    url: str, *, ok: str | None = None, err: str | None = None, render_run: str | None = None,
+    anchor: str = "",
 ) -> RedirectResponse:
     params = {"render_run": render_run} if render_run else {}
     if ok:
         params["ok"] = ok
     if err:
         params["err"] = err
-    return RedirectResponse(url + ("?" + urlencode(params) if params else ""), status_code=303)
+    return RedirectResponse(url + ("?" + urlencode(params) if params else "") + anchor, status_code=303)
 
 
 def _plan(project: ProjectConfig, store: Store, render_run: str | None) -> dict:
@@ -86,13 +87,11 @@ def run_page(request: Request, render_run: str | None = None) -> HTMLResponse:
     state = _state(request)
     project = state.project
     snapshot = state.runner.snapshot()
-    completed = {}
     with Store(project.db_path) as store:
         plan = _plan(project, store, render_run)
         render_runs = store.frozen_runs()
         queue = _queue_view(store, snapshot)
-        for job in store.completed_jobs():
-            completed.setdefault(job["run_name"], []).append(job)
+        completed = store.scoreable_runs()
     refs = {
         subject.id: bool(
             subject.ref_dir
@@ -204,29 +203,26 @@ async def run_score(request: Request) -> RedirectResponse:
     state = _state(request)
     form = await request.form()
     render_run = str(form.get("render_run", "")).strip() or None
-    missing_run = str(form.get("missing_run", "")).strip()
+    run_name = str(form.get("run", ""))
+    all_runs = form.get("all_runs") == "1"
+    mode = form.get("mode")
     try:
-        if missing_run:
+        if bool(run_name) == all_runs or mode not in ("missing", "force"):
+            raise ValueError("Einen Run oder ausdrücklich alle Runs und eine Bewertungsart auswählen.")
+        run_id = None
+        if run_name:
             with Store(state.project.db_path) as store:
-                run = store.run_by_name(missing_run)
+                run = store.run_by_name(run_name)
             if run is None:
                 raise ValueError("Run nicht gefunden.")
-            state.runner.start("score", state.runner.score, run_id=run["id"], completed_only=True)
-        else:
-            try:
-                job_ids = sorted({int(value) for value in form.getlist("job_id")})
-            except (ValueError, TypeError) as exc:
-                raise ValueError("Ungültige Job-Auswahl.") from exc
-            if not job_ids:
-                raise ValueError("Bitte abgeschlossene Jobs auswählen.")
-            if job_ids[0] < 1 or job_ids[-1] > 2**63 - 1:
-                raise ValueError("Ungültige Job-Auswahl.")
-            state.runner.start(
-                "score", state.runner.score, only_missing=not bool(form.get("force")), job_ids=job_ids
-            )
+            run_id = run["id"]
+        state.runner.start(
+            "score", state.runner.score, only_missing=mode == "missing",
+            run_id=run_id, completed_only=True,
+        )
     except (ValueError, RuntimeError) as exc:
         return _flash("/run", err=str(exc), render_run=render_run)
-    return _flash("/run", ok="Scoring gestartet.", render_run=render_run)
+    return _flash("/run", ok="Bewertung gestartet.", render_run=render_run, anchor="#run-live")
 
 
 @router.post("/run/stop")

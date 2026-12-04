@@ -65,9 +65,11 @@ Most of the setup no longer needs a terminal. Open `http://<host>:8199/`:
 
 Use **Smoke-Test** for one comparable render per candidate, then **Grid
 fortsetzen** for the remaining cells. Choose a saved plan to continue its
-frozen grid after editing the current configuration. In each scoring group,
-**Fehlende Scores dieses Runs berechnen** fills only missing, incomplete or
-outdated scores for that run's completed jobs.
+frozen grid after editing the current configuration. Under **Bilder bewerten**,
+**Fehlende Scores berechnen** fills missing, incomplete or outdated scores
+without replacing matching scores. **Alle neu bewerten** also recalculates
+existing scores. Both actions are available per run and across all runs. Only
+completed jobs with saved images are scored; nothing is rendered again.
 
 Choose candidates on **LoRAs** and scenarios under **Setup → Grid**. On
 **Run**, use **Name des Laufs** to name the current plan before rendering or
@@ -77,7 +79,7 @@ current grid or a saved render plan.
 Changes to the selection do not affect entries already queued. **Nach dem
 Rendern scoren** fills missing scores for that run before the next one starts.
 Scoring errors (including an unavailable VLM) are shown on the queue entry but
-don't stop the queue. Use **Fehlende Scores dieses Runs berechnen** to retry
+don't stop the queue. Use **Fehlende Scores berechnen** on that run to retry
 missing scores without rendering again. Render errors still stop the queue.
 The queue is stored in SQLite. After a pause, error, or app restart, use
 **Warteschlange starten / fortsetzen**. Completed renders and existing scores

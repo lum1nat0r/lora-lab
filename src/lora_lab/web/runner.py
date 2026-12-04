@@ -229,7 +229,6 @@ class RunManager:
         epoch: int | None = None,
         strength: float | None = None,
         run_id: int | None = None,
-        job_ids: list[int] | None = None,
         *,
         subject: str | None = None,
         profile: str | None = None,
@@ -240,8 +239,8 @@ class RunManager:
     ) -> None:
         from ..scorers.run import score_selection
 
-        if not job_ids and run_id is None and lora_id is None:
-            raise ValueError("Bitte abgeschlossene Jobs auswählen.")
+        if run_id is None and lora_id is None and not completed_only:
+            raise ValueError("Bitte einen Run oder eine LoRA-Einstellung auswählen.")
 
         def on_progress(message: str) -> None:
             self._append(message)
@@ -252,17 +251,13 @@ class RunManager:
         judge = None
         try:
             rows = store.images_for_run(
-                run_id, lora_id=lora_id, epoch=epoch, strength=strength, job_ids=job_ids,
+                run_id, lora_id=lora_id, epoch=epoch, strength=strength,
                 subject=subject, profile=profile, condition=condition, completed_only=completed_only,
             )
-            if job_ids is not None and {row["job_id"] for row in rows} != set(job_ids):
-                raise ValueError("Mindestens ein Job ist nicht abgeschlossen oder hat keine Bilder.")
             self.progress["total"] = len(rows)
             if not rows:
                 self._append("Keine Bilder zum Bewerten gefunden.")
                 return
-            if job_ids is not None:
-                self._append(f"Scoring: {len(rows)} Bilder aus {len(job_ids)} ausgewählten Jobs")
             self._check_cancel()
 
             vlm_url = project.vlm_url or os.environ.get("VLM_JUDGE_URL")

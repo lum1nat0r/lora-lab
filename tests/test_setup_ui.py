@@ -311,7 +311,9 @@ def test_run_page(web) -> None:
     client, _, _ = web
     response = client.get("/run")
     assert response.status_code == 200
-    assert "Generieren" in response.text
+    assert "Bilder generieren" in response.text
+    assert "Zuerst Bilder generieren" in response.text
+    assert "Fehlende Scores für alle Runs berechnen" not in response.text
     status = client.get("/api/run").json()
     assert status["running"] is False
 

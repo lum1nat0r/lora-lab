@@ -62,8 +62,13 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .matrix td { text-align: center; font-variant-numeric: tabular-nums; font-size: 12px; }
 .matrix td.dim { color: var(--muted); }
 #run-bar { width: 100%; accent-color: var(--accent); }
-.score-selection { border: 0; padding: 0; margin: 0; min-width: 0; }
-.score-selection > details + details { margin-top: 8px; }
+.run-nav { margin: 0 0 20px; }
+.score-runs { display: grid; gap: 8px; }
+.score-run { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; }
+.score-run strong { overflow-wrap: anywhere; }
+.score-all { border-color: #36507f; margin-bottom: 4px; }
+.score-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.score-actions button { text-align: left; }
 pre.log { background: var(--input); border: 1px solid var(--line); border-radius: 8px;
           padding: 10px 12px; max-height: 320px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
 .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: center; justify-content: center; z-index: 50; }

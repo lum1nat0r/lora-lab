@@ -415,19 +415,17 @@ class Store:
             )
         )
 
-    def completed_jobs(self) -> list[sqlite3.Row]:
-        """Jobs with saved images and their persisted scoring status."""
+    def scoreable_runs(self) -> list[str]:
+        """Run names with at least one completed job with saved images."""
         rows = self.conn.execute("""
-            SELECT j.id, j.subject, j.lora_id, j.epoch, j.strength, j.scenario,
-                   j.seed, j.condition, j.profile, r.name AS run_name,
-                   COUNT(*) AS image_count,
-                   SUM(EXISTS(SELECT 1 FROM scores s WHERE s.image_id = i.id)) AS with_scores
-            FROM jobs j JOIN runs r ON r.id = j.run_id JOIN images i ON i.job_id = j.id
-            WHERE j.status = 'done'
-            GROUP BY j.id
-            ORDER BY r.updated_at DESC, r.id DESC, j.updated_at DESC, j.id DESC
+            SELECT r.name FROM runs r
+            WHERE EXISTS (
+                SELECT 1 FROM jobs j JOIN images i ON i.job_id = j.id
+                WHERE j.run_id = r.id AND j.status = 'done'
+            )
+            ORDER BY r.updated_at DESC, r.id DESC
         """)
-        return list(rows)
+        return [row["name"] for row in rows]
 
     # -- images ------------------------------------------------------------
     def add_image(

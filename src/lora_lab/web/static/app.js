@@ -224,7 +224,7 @@ async function pollRun() {
     const response = await fetch("/api/run", { cache: "no-store" });
     const data = await response.json();
     if (!data.running && data.finished_at && data.finished_at !== Number(root.dataset.finishedAt)) {
-      // Reload the persisted job list and score counts when the operation finishes.
+      // Refresh the render plan, queue and available scoring runs after completion.
       window.location.reload();
       return;
     }
@@ -270,13 +270,6 @@ async function pollRun() {
 
 document.addEventListener("DOMContentLoaded", () => {
   if (document.getElementById("run-live")) {
-    document.querySelectorAll("[data-select-jobs]").forEach((button) => {
-      button.addEventListener("click", () => {
-        button.closest("details").querySelectorAll('input[name="job_id"]').forEach((box) => {
-          box.checked = true;
-        });
-      });
-    });
     pollRun();
     setInterval(pollRun, 3000);
   }

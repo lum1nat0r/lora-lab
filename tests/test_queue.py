@@ -325,7 +325,7 @@ def test_queue_continues_when_vlm_is_unreachable(queue_project, comfy, monkeypat
             assert all(row["quality"] is not None and row["adherence"] is None for row in rows)
 
         fail = False
-        _post(client, "score", missing_run=first["run_name"])
+        _post(client, "score", run=first["run_name"], mode="missing")
         assert _finish(client)["error"] is None
     assert len([e for e in events if e[0] == "render"]) == 4
     with Store(p.db_path) as store:

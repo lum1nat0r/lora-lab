@@ -2,7 +2,13 @@
 {% block title %}Run{% endblock %}
 {% block content %}
 <h2>Lauf</h2>
+<nav class="actions run-nav" aria-label="Bereiche auf der Run-Seite">
+  <a class="button" href="#generate">Bilder generieren</a>
+  <a class="button" href="#scoring">Bilder bewerten</a>
+  <a class="button" href="#run-live">Zum Fortschritt</a>
+</nav>
 
+<h2 id="generate">Bilder generieren</h2>
 <form method="get" action="/run" class="actions">
   <label for="render-run">Renderplan</label>
   <select id="render-run" name="render_run">
@@ -32,13 +38,8 @@
 
 {% if not plan.error and not plan.loras %}<div class="flash err">Keine LoRAs im Renderplan — <a href="/loras">LoRAs auswählen</a>.</div>{% endif %}
 {% if not plan.error and not plan.scenarios %}<div class="flash err">Keine Szenarien im Renderplan — <a href="/setup/grid">Szenarien auswählen</a>.</div>{% endif %}
-{% if not vlm %}<div class="flash">Kein VLM konfiguriert: Adhärenz wird nicht bewertet. Konfiguriere ihn unter
-  <a href="/setup#vlm-settings">Setup → VLM-Judge</a> oder über <code>VLM_JUDGE_URL</code> / <code>VLM_JUDGE_MODEL</code>.</div>{% endif %}
-{% if not identity %}<div class="flash">Identitäts-Scoring ist nicht verfügbar: die ONNX-Modelle
-  fehlen im Container. Face-Count und Qualität laufen trotzdem.</div>{% endif %}
-{% if refs_ok < 1 %}<div class="flash">Für Identität braucht mindestens ein Subjekt Referenzbilder.</div>{% endif %}
 
-<h2>Generieren</h2>
+<h3>Rendern starten</h3>
 <div class="actions">
   {% if plan.total %}
   <form id="render-actions" method="post" action="/run/generate" class="actions">
@@ -57,7 +58,6 @@
     </button>
   </form>
   {% endif %}
-  <a class="button" href="/report">Zum Report →</a>
 </div>
 <p class="hint">Der Smoke-Test nutzt je LoRA/Epoche dasselbe erste Szenario und denselben Seed und nimmt die Stärke am nächsten zu 1. Bereits gerenderte Jobs werden wiederverwendet. Beim Pausieren darf ein bereits rechnender ComfyUI-Prompt fertig werden.</p>
 
@@ -126,45 +126,42 @@
     <summary>Protokoll</summary>
     <pre class="log" id="run-log">{{ snapshot.log | join('\n') }}</pre>
   </details>
+  {% if completed %}
+  <div class="actions">
+    <a class="button" href="#scoring">Zur Bewertung →</a>
+    <a class="button" href="/report">Zum Report →</a>
+  </div>
+  {% endif %}
 </div>
 
-<h2 id="scoring">Abgeschlossene Jobs bewerten</h2>
+<h2 id="scoring">Bilder bewerten</h2>
 {% if completed %}
-<p class="hint">Wähle einzelne Jobs oder berechne fehlende Scores für einen ganzen Run. Passende vorhandene Scores bleiben erhalten.</p>
-<form method="post" action="/run/score">
-  <input type="hidden" name="render_run" value="{{ render_run or '' }}">
-  <fieldset class="score-selection" data-run-button {% if snapshot.running %}disabled{% endif %}>
-    {% for run_name, jobs in completed.items() %}
-    <details class="card">
-      <summary>{{ run_name }} · {{ jobs|length }} Jobs</summary>
-      <div class="actions">
-        <button type="submit" class="btn-sm" name="missing_run" value="{{ run_name }}">Fehlende Scores dieses Runs berechnen</button>
-        <button type="button" class="btn-sm" data-select-jobs>Alle Jobs dieses Runs auswählen</button>
-      </div>
-      <table>
-        <thead><tr><th>Auswahl</th><th>LoRA / Subjekt</th><th>Szenario</th><th>Bilder mit Scores</th></tr></thead>
-        <tbody>
-          {% for job in jobs %}
-          <tr>
-            <td><label class="inline-check"><input type="checkbox" name="job_id" value="{{ job.id }}"> #{{ job.id }}</label></td>
-            <td>{{ job.lora_id or 'Baseline' }} · {{ job.subject }}<br>
-              <span class="hint">Ep {{ job.epoch }} · Stärke {{ '%g'|format(job.strength) }} · {{ job.condition }}</span></td>
-            <td>{{ job.scenario }} · Seed {{ job.seed }}<br><span class="hint">{{ job.profile }}</span></td>
-            <td class="num">{{ job.with_scores }} / {{ job.image_count }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </details>
-    {% endfor %}
-    <div class="actions">
-      <button class="primary" type="submit">Auswahl scoren</button>
-      <label class="inline-check"><input type="checkbox" name="force" value="1"> Auch vorhandene Scores neu berechnen</label>
-      <button type="reset">Auswahl zurücksetzen</button>
+<p class="hint">Bewertet werden nur Bilder aus abgeschlossenen Jobs. „Fehlende Scores“ ergänzt auch unvollständige oder veraltete Bewertungen. Bei einer Neubewertung werden auch passende vorhandene Scores neu berechnet. Bilder werden nicht neu gerendert.</p>
+<div class="score-runs">
+  {% for run_name in [none] + completed %}
+  {% set bulk = run_name is none %}
+  <form method="post" action="/run/score" class="card score-run{% if bulk %} score-all{% endif %}" aria-labelledby="score-scope-{{ loop.index }}">
+    <strong id="score-scope-{{ loop.index }}">{{ 'Alle Runs' if bulk else run_name }}</strong>
+    <input type="hidden" name="render_run" value="{{ render_run or '' }}">
+    {% if bulk %}<input type="hidden" name="all_runs" value="1">
+    {% else %}<input type="hidden" name="run" value="{{ run_name }}">{% endif %}
+    <div class="score-actions">
+      <button type="submit" class="primary" name="mode" value="missing" data-run-button {% if snapshot.running %}disabled{% endif %}>{{ 'Fehlende Scores für alle Runs berechnen' if bulk else 'Fehlende Scores berechnen' }}</button>
+      <button type="submit" name="mode" value="force" data-run-button {% if snapshot.running %}disabled{% endif %}
+              onclick="return confirm('{{ 'Vorhandene Scores für alle Runs neu berechnen?' if bulk else 'Vorhandene Scores für diesen Run neu berechnen?' }}')">{{ 'Alle Runs neu berechnen' if bulk else 'Alle neu bewerten' }}</button>
     </div>
-  </fieldset>
-</form>
+  </form>
+  {% endfor %}
+</div>
 {% else %}
-<p class="hint">Noch keine abgeschlossenen Jobs mit Bildern vorhanden.</p>
+<p class="hint">Noch keine abgeschlossenen Jobs mit Bildern. <a href="#generate">Zuerst Bilder generieren →</a></p>
+{% endif %}
+{% if not vlm or not identity or refs_ok < 1 %}
+<details class="help-box">
+  <summary>Bewertung eingeschränkt – fehlende Voraussetzungen anzeigen</summary>
+  {% if not vlm %}<p>Prompt-Treue wird erst mit einem <a href="/setup#vlm-settings">konfigurierten VLM-Judge</a> bewertet.</p>{% endif %}
+  {% if not identity %}<p>Identitätsbewertung ist ohne ONNX-Modelle nicht verfügbar. Gesichtszahl und Bildqualität werden trotzdem geprüft.</p>{% endif %}
+  {% if refs_ok < 1 %}<p>Für die Identitätsbewertung braucht ein Subjekt <a href="/setup">Referenzbilder</a>.</p>{% endif %}
+</details>
 {% endif %}
 {% endblock %}
