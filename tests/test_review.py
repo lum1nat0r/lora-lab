@@ -263,7 +263,9 @@ def test_label_and_duel_pages(root: Path, tmp_path: Path) -> None:
 
     duel = client.get("/duel")
     assert duel.status_code == 200
-    assert "Links besser" in duel.text
+    assert '<button type="button" class="duel-pick"' in duel.text
+    assert 'id="duel-zoom"' in duel.text
+    assert 'name="winner" value="left" data-key="1"' in duel.text
     assert client.post("/duel", data={"left_id": str(image_ids[0]), "right_id": str(image_ids[2]),
                                       "winner": "left"}, follow_redirects=False).status_code == 303
     assert client.post("/duel", data={"left_id": "1", "right_id": "1", "winner": "left"},

@@ -30,24 +30,48 @@
   <input type="hidden" name="right_id" value="{{ right.id }}">
   <input type="hidden" name="run" value="{{ selected or '' }}">
   <div class="duel">
-    <button type="submit" name="winner" value="left" class="duel-pick" data-key="1">
-      <img src="/images/{{ left.path }}" alt="Bild links">
-      <span>Links besser</span>
+    {% for image, side in [(left, 'links'), (right, 'rechts')] %}
+    <button type="button" class="duel-pick" aria-haspopup="dialog" onclick="openDuelZoom(event, this.firstElementChild)">
+      <img src="/images/{{ image.path }}" alt="Bild {{ side }}">
+      <span>Bild {{ side }} vergrößern</span>
     </button>
-    <button type="submit" name="winner" value="right" class="duel-pick" data-key="3">
-      <img src="/images/{{ right.path }}" alt="Bild rechts">
-      <span>Rechts besser</span>
-    </button>
+    {% endfor %}
   </div>
   <div class="actions" style="justify-content:center">
+    <button type="submit" name="winner" value="left" data-key="1">Links besser</button>
     <button type="submit" name="winner" value="tie" data-key="2">Gleich gut</button>
+    <button type="submit" name="winner" value="right" data-key="3">Rechts besser</button>
     <a class="button" href="/duel{% if selected %}?run={{ selected|urlencode }}{% endif %}">Überspringen</a>
   </div>
 </form>
+<dialog id="duel-zoom" class="image-dialog" aria-labelledby="duel-zoom-title">
+  <div class="head">
+    <strong id="duel-zoom-title">Vergrößerter Bildvergleich</strong>
+    <form method="dialog"><button type="submit" autofocus>Schließen</button></form>
+  </div>
+  <div class="duel duel-zoom-views">
+    <div><img src="/images/{{ left.path }}" alt="Vergrößerung links"></div>
+    <div><img src="/images/{{ right.path }}" alt="Vergrößerung rechts"></div>
+  </div>
+</dialog>
 <script>
+const duelZoom = document.getElementById("duel-zoom");
+function openDuelZoom(event, image) {
+  const box = image.getBoundingClientRect();
+  const fit = Math.min(box.width / image.naturalWidth, box.height / image.naturalHeight);
+  const coordinate = (cursor, start, size, drawn) => Math.max(0, Math.min(100,
+    50 + 100 * (cursor - start - size / 2) / drawn));
+  const pointed = event.detail && Number.isFinite(fit) && fit > 0;
+  const x = pointed ? coordinate(event.clientX, box.left, box.width, image.naturalWidth * fit) : 50;
+  const y = pointed ? coordinate(event.clientY, box.top, box.height, image.naturalHeight * fit) : 50;
+  duelZoom.style.setProperty("--duel-origin", `${x}% ${y}%`);
+  duelZoom.showModal();
+}
 document.addEventListener("keydown", (e) => {
-  const btn = document.querySelector(`#duel-form [data-key="${e.key}"]`);
-  if (btn && !e.target.closest("select")) btn.click();
+  if (duelZoom.open || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.target.closest("select")) return;
+  const btn = Array.from(document.querySelectorAll("#duel-form [data-key]"))
+    .find((button) => button.dataset.key === e.key);
+  if (btn) btn.click();
 });
 </script>
 {% else %}
