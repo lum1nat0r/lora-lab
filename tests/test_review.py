@@ -73,14 +73,16 @@ IMAGE = ImageRef(id=1, path="x.png", subject="s", lora_id="l", epoch=1, strength
                  scenario="sc", seed=1)
 
 
-def test_defect_scorer_records_detected_absent_missing() -> None:
+def test_defect_scorer_treats_null_as_absent() -> None:
     judge = FakeJudge({"extra_limb": True, "text_watermark": False})
     (score,) = DefectScorer(judge).score(IMAGE)
     assert score.axis == "defects"
     assert score.value > 0
     assert score.meta["detected"] == ["extra_limb"]
-    assert score.meta["absent"] == ["text_watermark"]
-    assert "blur_lowres" in score.meta["missing"]
+    assert "text_watermark" in score.meta["absent"]
+    assert "blur_lowres" in score.meta["absent"]
+    assert score.meta["missing"] == []
+    assert score.meta["retryable"] is False
 
 
 def test_defect_scorer_asks_prompt_defects_only_with_prompt() -> None:
@@ -100,9 +102,11 @@ def test_defect_scorer_asks_prompt_defects_only_with_prompt() -> None:
     assert "clothing_ignored" not in judge.seen[1]
 
 
-def test_defect_scorer_without_answers_is_none() -> None:
+def test_defect_scorer_without_answers_is_no_defects() -> None:
     (score,) = DefectScorer(FakeJudge({})).score(IMAGE)
-    assert score.value is None
+    assert score.value == 0.0
+    assert score.meta["detected"] == []
+    assert score.meta["missing"] == []
 
 
 def test_defects_drive_pass_and_fail() -> None:

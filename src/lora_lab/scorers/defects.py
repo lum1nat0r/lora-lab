@@ -285,9 +285,20 @@ class DefectScorer:
     def score(self, image: ImageRef) -> list[Score]:
         prompt, questions = self._context(image)
         verdicts = self.judge.judge(image, questions, prompt=prompt)
+        errored = bool(verdicts.pop("__judge_error__", False))
         detected = [q.id for q in questions if verdicts.get(q.id) is True]
-        absent = [q.id for q in questions if verdicts.get(q.id) is False]
-        missing = [q.id for q in questions if verdicts.get(q.id) is None]
+        if errored:
+            # A failed judge call must stay retryable, not silently count as clean.
+            absent = [q.id for q in questions if verdicts.get(q.id) is False]
+            missing = [q.id for q in questions if verdicts.get(q.id) is None]
+            retryable = bool(missing)
+        else:
+            # A null verdict means no evidence of that defect; for this axis it counts
+            # as "absent" so one undecidable question does not leave the image retryable
+            # and permanently block the whole cohort from ranking.
+            absent = [q.id for q in questions if verdicts.get(q.id) is not True]
+            missing = []
+            retryable = False
         judged = bool(detected or absent)
         return [
             Score(
@@ -299,7 +310,7 @@ class DefectScorer:
                     "detected": detected,
                     "absent": absent,
                     "missing": missing,
-                    "retryable": bool(missing),
+                    "retryable": retryable,
                     "judge": getattr(self.judge, "name", "?"),
                 },
             )

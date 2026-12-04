@@ -73,7 +73,7 @@ def test_refusal_is_counted_not_raised(tmp_path: Path) -> None:
         )
 
     judge, image = judge_with(handler, tmp_path)
-    assert judge.judge(image, ATTRS) == {"a": None, "b": None}
+    assert judge.judge(image, ATTRS) == {"a": None, "b": None, "__judge_error__": True}
     assert judge.stats["refused"] == 1
 
 
@@ -82,7 +82,7 @@ def test_malformed_answer_counts_as_error(tmp_path: Path) -> None:
         return httpx.Response(200, json={"choices": [{"message": {"content": "no idea"}}]})
 
     judge, image = judge_with(handler, tmp_path)
-    assert judge.judge(image, ATTRS) == {"a": None, "b": None}
+    assert judge.judge(image, ATTRS) == {"a": None, "b": None, "__judge_error__": True}
     assert judge.stats["errors"] == 1
 
 
@@ -91,7 +91,7 @@ def test_http_error_does_not_raise(tmp_path: Path) -> None:
         return httpx.Response(500, text="boom")
 
     judge, image = judge_with(handler, tmp_path)
-    assert judge.judge(image, ATTRS) == {"a": None, "b": None}
+    assert judge.judge(image, ATTRS) == {"a": None, "b": None, "__judge_error__": True}
     assert judge.stats["errors"] == 1
 
 

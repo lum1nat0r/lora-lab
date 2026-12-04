@@ -183,7 +183,7 @@ class VLMJudge:
                         time.sleep(1.0)
                         continue
                     self._bump("errors")
-                    return {a.id: None for a in attributes}
+                    return {**{a.id: None for a in attributes}, "__judge_error__": True}
 
         content = _message_text(payload)
         parsed = _parse_json(content)
@@ -192,7 +192,7 @@ class VLMJudge:
                 self._bump("refused")
             else:
                 self._bump("errors")
-            return {a.id: None for a in attributes}
+            return {**{a.id: None for a in attributes}, "__judge_error__": True}
 
         self._bump("parsed")
         return {a.id: _coerce(parsed.get(a.id)) for a in attributes}
