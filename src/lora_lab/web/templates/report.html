@@ -146,6 +146,10 @@
   {% endif %}
 
   <h2 id="ranking">Ranking der Einstellungen</h2>
+  <div id="personal-reference" class="actions" data-run="{{ selected or '' }}" hidden>
+    <span id="reference-label" role="status"></span>
+    <button id="reference-clear" class="btn-sm" type="button" onclick="setPersonalReference(null)" hidden>Referenz entfernen</button>
+  </div>
   <p class="hint">Platzierungen gelten nur innerhalb desselben Subjekts, Profils und derselben Bedingung. Die Abdeckung zeigt gemessene Bilder je Achse; in den Gesamtwert gehen nur durchgängig gemessene Achsen ein.</p>
   <div class="table-scroll" role="region" aria-label="Ranking" tabindex="0">
   <table>
@@ -192,7 +196,9 @@
         {% if r.stability is not none %}<span class="hint">· ±{{ '%.0f%%'|format((1 - r.stability) * 50) }}</span>{% endif %}
       </td>
       <td>
-        <div class="group-actions">
+        <div class="group-actions reference-row" data-op="{{ op }}" data-cohort="{{ [r.subject, r.profile, r.condition]|tojson|forceescape }}">
+          <button type="button" class="btn-sm" data-reference-set onclick="setPersonalReference(this.closest('.reference-row'))" hidden>Als Referenz merken</button>
+          <a class="button btn-sm" data-reference-compare hidden>Gegen Referenz testen</a>
           <button type="button" class="btn-sm" aria-expanded="false" aria-controls="gal-{{ loop.index }}" onclick="toggleOpGallery(this)">
             {{ r.images|length }} Bilder ▾
           </button>
@@ -332,7 +338,8 @@
   </div>
   {% endif %}
 
-  <h2 id="paired-section">A/B-Vergleich</h2>
+  <h2 id="paired-section">{{ 'Vergleich mit persönlicher Referenz' if reference_comparison else 'A/B-Vergleich' }}</h2>
+  {% if reference_comparison %}<p>Kandidat: <strong>{{ pair_query.a }}</strong> · Referenz: <strong>{{ pair_query.b }}</strong>{% if pair_query.b_run %} ({{ pair_query.b_run }}){% endif %}</p>{% endif %}
   <p class="hint">Vergleicht zwei Einstellungen nur dort, wo beide dasselbe Szenario mit demselben Seed gerendert haben.</p>
   <form method="get" action="/report#paired-section" class="compare-toolbar paired-form">
     <input type="hidden" name="run" value="{{ selected or '' }}">
@@ -358,14 +365,16 @@
   </form>
   {% if paired %}
     {% if paired.error %}
-    <div class="flash err">{{ paired.error }}</div>
+    <div class="flash err">{% if reference_comparison %}<strong>0 auswertbare gemeinsame Zellen.</strong> {% endif %}{{ paired.error }}</div>
     {% else %}
     <div class="card">
       <div class="winner-title" style="margin:0 0 8px">
-        {% if paired.verdict == 'a' %}<span class="ok">A ist besser</span>
-        {% elif paired.verdict == 'b' %}<span class="ok">B ist besser</span>
+        {% if reference_comparison and paired.pairs < 3 %}<span class="muted">Zu wenige gemeinsame Zellen für eine Empfehlung</span>
+        {% elif paired.verdict == 'a' %}<span class="ok">{{ 'Kandidat ist besser' if reference_comparison else 'A ist besser' }}</span>
+        {% elif paired.verdict == 'b' %}<span class="ok">{{ 'Referenz ist besser' if reference_comparison else 'B ist besser' }}</span>
         {% else %}<span class="muted">Kein belastbarer Unterschied</span>{% endif %}
       </div>
+      {% if not reference_comparison or paired.pairs >= 3 %}
       <div class="winner-metrics">
         <div><span class="muted">A − B:</span> <strong>{{ '%+.1f'|format(paired.mean_diff * 100) }} Punkte</strong>
           <span class="muted">(95%: {{ '%+.1f'|format(paired.lcb * 100) }} bis {{ '%+.1f'|format(paired.ucb * 100) }})</span></div>
@@ -378,6 +387,7 @@
         <span class="pill">{{ name }}: <strong class="{{ 'ok' if diff > 0 else ('fail' if diff < 0 else '') }}">{{ '%+.0f'|format(diff * 100) }}</strong></span>
         {% endfor %}
       </div>
+      {% else %}<p>Gepaart: {{ paired.pairs }} Zellen in {{ paired.scenarios }} Szenarien.</p>{% endif %}
     </div>
     {% endif %}
   {% endif %}

@@ -322,5 +322,10 @@ def test_report_gates_rejected_judge_and_compares_paired(root: Path, tmp_path: P
     assert paired.status_code == 200
     assert '<h2 id="paired-section">A/B-Vergleich</h2>' in paired.text
     assert "Kein belastbarer Unterschied" in paired.text
+    reference = client.get("/report", params={"a": "lora_a@ep20@s1", "b": "lora_b@ep20@s1", "reference": 1})
+    assert "Vergleich mit persönlicher Referenz" in reference.text
+    assert "Zu wenige gemeinsame Zellen für eine Empfehlung" in reference.text
+    assert "Gepaart: 2 Zellen" in reference.text
+    assert "A − B:" not in reference.text
     missing = client.get("/report", params={"a": "lora_a@ep20@s1", "b": "nope@ep1@s1"})
     assert "keine gemeinsamen" in missing.text

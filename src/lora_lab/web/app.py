@@ -155,6 +155,7 @@ def create_app(
         a_run: str | None = None,
         b_run: str | None = None,
         group: str = "scenario",
+        reference: bool = False,
     ) -> HTMLResponse:
         payload = report_payload(_run_id_from_name(state, run))
         rows = payload["compare"]
@@ -182,6 +183,7 @@ def create_app(
                 "runs": runs,
                 "selected": run,
                 "paired": paired,
+                "reference_comparison": reference,
                 "pair_query": {"a": a, "b": b, "a_run": a_run, "b_run": b_run},
                 "vlm": vlm_configured(state.project),
             },

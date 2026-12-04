@@ -274,6 +274,7 @@ document.addEventListener("DOMContentLoaded", () => {
     setInterval(pollRun, 3000);
   }
   if (document.getElementById("cmp-scenario")) filterCompare();
+  if (document.getElementById("personal-reference")) showPersonalReference();
   document.getElementById("img-modal")?.addEventListener("keydown", (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
@@ -283,6 +284,49 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 // -- report gallery, compare & lightbox -----------------------------------
+
+const referenceKey = "lora-lab.personal-reference";
+
+function showPersonalReference() {
+  const toolbar = document.getElementById("personal-reference");
+  let reference;
+  try { reference = JSON.parse(localStorage.getItem(referenceKey)); }
+  catch { return; }
+  toolbar.hidden = false;
+  const run = toolbar.dataset.run;
+  document.getElementById("reference-label").textContent = reference
+    ? `Persönliche Referenz: ${reference.op}${reference.run ? ` (${reference.run})` : " (alle Runs)"}`
+    : "Du kannst eine Einstellung als persönliche Referenz merken (nur in diesem Browser).";
+  document.getElementById("reference-clear").hidden = !reference;
+  for (const row of document.querySelectorAll(".reference-row")) {
+    const { op, cohort } = row.dataset;
+    const active = reference?.op === op && reference.run === run;
+    const button = row.querySelector("[data-reference-set]");
+    button.hidden = false;
+    button.disabled = active;
+    button.textContent = active ? "Als Referenz gemerkt" : "Als Referenz merken";
+    const link = row.querySelector("[data-reference-compare]");
+    link.hidden = !reference || reference.op === op || reference.cohort !== cohort;
+    if (!link.hidden) {
+      const params = new URLSearchParams({ run, a: op, b: reference.op, a_run: run,
+        b_run: reference.run, reference: "1" });
+      link.href = `/report?${params}#paired-section`;
+    }
+  }
+}
+
+function setPersonalReference(row) {
+  try {
+    if (!row) localStorage.removeItem(referenceKey);
+    else localStorage.setItem(referenceKey, JSON.stringify({
+      op: row.dataset.op, cohort: row.dataset.cohort,
+      run: document.getElementById("personal-reference").dataset.run,
+    }));
+    showPersonalReference();
+  } catch {
+    document.getElementById("reference-label").textContent = "Referenz kann in diesem Browser nicht gespeichert werden.";
+  }
+}
 
 function toggleOpGallery(button) {
   const row = document.getElementById(button.getAttribute("aria-controls"));
