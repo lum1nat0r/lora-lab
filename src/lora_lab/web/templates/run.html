@@ -154,12 +154,13 @@
   {% endif %}
 </section>
 
-<h2 id="scoring">Bilder bewerten</h2>
+<h2 id="scoring">Bilder bewerten{% if score_run %}: {{ score_run }}{% endif %}</h2>
+{% if score_run %}<a href="/run#scoring">Alle Bewertungsbereiche anzeigen</a>{% endif %}
 <p class="hint">lora-lab speichert die Bewertung pro Bild. Im <a href="/report">Report</a> siehst du die Einzelwerte beim Klick auf ein Bild und die zusammengefassten Werte im Ranking.</p>
 {% if completed %}
 <p class="hint">Bewertet werden nur Bilder aus abgeschlossenen Jobs. „Fehlende Scores“ ergänzt auch unvollständige oder veraltete Bewertungen. Bei einer Neubewertung werden auch passende vorhandene Scores neu berechnet. Bilder werden nicht neu gerendert.</p>
 <div class="score-runs">
-  {% for run in [none] + completed %}
+  {% for run in (completed if score_run else [none] + completed) %}
   {% set bulk = run is none %}
   <form method="post" action="/run/score" class="card score-run{% if bulk %} score-all{% endif %}" aria-labelledby="score-scope-{{ loop.index }}">
     <div class="score-run-info">

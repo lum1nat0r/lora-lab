@@ -226,7 +226,10 @@ def test_unscored_filtered_report_shows_coverage_and_run_management(root, tmp_pa
     page = client.get("/report", params={"run": "smoke"}).text
     assert "0 von 4 Bildern im Ranking" in page
     assert "Bildqualität: <strong>0/4</strong>" in page
-    assert 'href="/run#scoring"' in page
+    assert 'href="/run?score_run=smoke#scoring"' in page
+    scoring = client.get("/run", params={"score_run": "smoke"}).text
+    assert 'name="run" value="smoke"' in scoring
+    assert 'name="all_runs"' not in scoring
     assert "Runs verwalten · smoke" in page
     assert 'name="all_runs" value="1"' not in page
 

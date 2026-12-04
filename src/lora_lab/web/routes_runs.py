@@ -31,9 +31,11 @@ def _state(request: Request):
 
 def _flash(
     url: str, *, ok: str | None = None, err: str | None = None, render_run: str | None = None,
-    anchor: str = "",
+    anchor: str = "", score_run: str | None = None,
 ) -> RedirectResponse:
     params = {"render_run": render_run} if render_run else {}
+    if score_run:
+        params["score_run"] = score_run
     if ok:
         params["ok"] = ok
     if err:
@@ -87,7 +89,9 @@ def _queue_view(store: Store, snapshot: dict) -> list[dict]:
 
 
 @router.get("/run", response_class=HTMLResponse)
-def run_page(request: Request, render_run: str | None = None) -> HTMLResponse:
+def run_page(
+    request: Request, render_run: str | None = None, score_run: str | None = None,
+) -> HTMLResponse:
     state = _state(request)
     project = state.project
     snapshot = state.runner.snapshot()
@@ -123,7 +127,8 @@ def run_page(request: Request, render_run: str | None = None) -> HTMLResponse:
             "snapshot": snapshot,
             "queue": queue,
             "queue_open": any(entry["status"] != "done" for entry in queue),
-            "completed": completed,
+            "completed": [run for run in completed if not score_run or run["name"] == score_run],
+            "score_run": score_run,
             "refs": refs,
             "refs_ok": sum(1 for value in refs.values() if value),
             "refs_total": len(refs),
@@ -231,7 +236,8 @@ async def run_score(request: Request) -> RedirectResponse:
         )
     except (ValueError, RuntimeError) as exc:
         return _flash("/run", err=str(exc), render_run=render_run)
-    return _flash("/run", ok="Bewertung gestartet.", render_run=render_run, anchor="#run-live")
+    return _flash("/run", ok="Bewertung gestartet.", render_run=render_run,
+                  score_run=run_name, anchor="#run-live")
 
 
 @router.post("/run/stop")

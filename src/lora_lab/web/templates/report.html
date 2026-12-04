@@ -83,7 +83,7 @@
   {% if payload.samples < payload.total_images %}
   <p class="hint">Bilder ohne vergleichbare Scores kannst du unten trotzdem direkt vergleichen.</p>
   {% endif %}
-  <a class="button btn-sm" href="/run#scoring">Zu den Bewertungsaktionen →</a>
+  <a class="button btn-sm" href="/run{% if selected %}?score_run={{ selected|urlencode }}{% endif %}#scoring">{{ 'Bewertungsaktionen für ' ~ selected if selected else 'Zu den Bewertungsaktionen' }} →</a>
 </section>
 {% else %}
 <div class="card">
