@@ -73,8 +73,7 @@ completed jobs with saved images are scored; nothing is rendered again.
 The Run page shows how many images have complete VLM checks. The web Report
 keeps the image comparison and individual scores visible immediately, but only
 ranks a comparison group when all its images have complete, usable prompt and
-defect checks and the prompt scores are comparable. A queue item marked
-**Rendern fertig** can still need scoring.
+defect checks and the prompt scores are comparable.
 
 Choose candidates on **LoRAs** and scenarios under **Einrichtung → Testkombinationen einstellen**. On
 **Rendern & bewerten**, use **Name des Laufs** to name the current plan before rendering or
@@ -83,9 +82,11 @@ hinzufügen** queues the full render plan, whether it's the
 current grid or a saved render plan.
 Changes to the selection do not affect entries already queued. **Nach dem
 Rendern scoren** fills missing scores for that run before the next one starts.
-Scoring errors (including an unavailable VLM) are shown on the queue entry but
-don't stop the queue. Use **Fehlende Scores berechnen** on that run to retry
-missing scores without rendering again. Render errors still stop the queue.
+After rendering and any automatic scoring attempt, the completed item disappears
+from the queue. Scoring errors (including an unavailable VLM) are shown under
+**Bilder bewerten** and don't stop the queue. Use **Fehlende Scores berechnen**
+on that run to retry missing scores without rendering again. Render errors
+still stop the queue and leave the failed item visible.
 The queue is stored in SQLite. After a pause, error, or app restart, use
 **Warteschlange starten / fortsetzen**. Completed renders and existing scores
 are reused. Removing an unfinished entry leaves its results intact.

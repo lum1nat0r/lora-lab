@@ -253,10 +253,18 @@ async function pollRun() {
     }
     for (const entry of data.queue || []) {
       const row = document.getElementById(`queue-entry-${entry.id}`);
-      if (row) {
+      if (!row) continue;
+      if (entry.status === "done") {
+        row.remove();
+      } else {
         row.querySelector("[data-queue-status]").textContent = entry.label;
         row.querySelector("[data-queue-error]").textContent = entry.error || "";
       }
+    }
+    const queue = document.getElementById("queue-pending");
+    if (queue && !queue.querySelector("tbody tr")) {
+      queue.hidden = true;
+      document.getElementById("queue-empty").hidden = false;
     }
     document.querySelectorAll("[data-run-button]").forEach((button) => {
       button.disabled = data.running;

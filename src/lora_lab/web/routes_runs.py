@@ -101,12 +101,12 @@ def run_page(
     with Store(project.db_path) as store:
         plan = _plan(project, store, render_run)
         render_runs = store.frozen_runs()
-        queue = _queue_view(store, snapshot)
+        queue_entries = _queue_view(store, snapshot)
         samples = gate_by_calibration(samples_from_store(store, project=project), calibration(store))
         coverage = defaultdict(Counter)
         for sample in samples:
             coverage[sample.run_id][sample.vlm_status] += 1
-        queue_errors = {entry["run_name"]: entry["error"] for entry in queue
+        queue_errors = {entry["run_name"]: entry["error"] for entry in queue_entries
                         if (entry["error"] or "").startswith("Scoring unvollständig:")}
         completed = [dict(name=run["name"], counts=coverage[run["id"]],
                           total=coverage[run["id"]].total(), error=queue_errors.get(run["name"]))
@@ -128,8 +128,7 @@ def run_page(
             "render_runs": render_runs,
             "render_run": render_run,
             "snapshot": snapshot,
-            "queue": queue,
-            "queue_open": any(entry["status"] != "done" for entry in queue),
+            "queue": [entry for entry in queue_entries if entry["status"] != "done"],
             "completed": [run for run in completed if not score_run or run["name"] == score_run],
             "score_run": score_run,
             "refs": refs,

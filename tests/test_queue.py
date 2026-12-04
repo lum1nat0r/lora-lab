@@ -268,6 +268,8 @@ def test_queue_render_failure_blocks_next_entry_and_can_be_removed(queue_project
     _post(client, "queue/start")
     first = _finish(client)
     assert _statuses(first) == ["failed", "pending"]
+    page = client.get("/run").text
+    assert 'id="queue-entry-1"' in page and 'id="queue-entry-2"' in page
     assert "1 Renderjobs" in first["queue"][0]["error"]
     assert any("simulated invalid render" in line for line in first["log"])
     assert len([e for e in events if e[0] == "render"]) == 2
@@ -352,7 +354,8 @@ def test_queue_continues_when_vlm_is_unreachable(queue_project, comfy, monkeypat
         assert "VLM-Anfragen fehlgeschlagen" in first["error"]
         assert second["error"] is None
         page = client.get("/run").text
-        assert "Rendern fertig" in page
+        assert 'id="queue-pending"' not in page
+        assert "Keine Renderpläne in der Warteschlange." in page
         assert "Letzter Queue-Versuch: Scoring unvollständig:" in page
         report = client.get("/api/report", params={"run": first["run_name"]}).json()
         assert report["samples"] == 0 and report["vlm"] == {"pending": 1, "no_questions": 1}

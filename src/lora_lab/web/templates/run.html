@@ -116,7 +116,9 @@
 <p class="hint">Verwendet dieselbe LoRA- und Szenario-Auswahl wie der vollständige Renderlauf. Änderungen am Grid verändern keine bereits eingereihten Pläne.</p>
 {% endif %}
 
+<p id="queue-empty" class="empty" {% if queue %}hidden{% endif %}>Keine Renderpläne in der Warteschlange.</p>
 {% if queue %}
+<div id="queue-pending">
 <div class="table-scroll" role="region" aria-label="Warteschlange" tabindex="0">
 <table>
   <thead><tr><th>Nr.</th><th>Renderplan</th><th>Scoring</th><th>Status</th><th>Aktion</th></tr></thead>
@@ -133,27 +135,20 @@
     <td>{{ 'Ja' if entry.auto_score else 'Nein' }}</td>
     <td><span data-queue-status>{{ entry.label }}</span><div class="hint" data-queue-error>{{ entry.error or '' }}</div></td>
     <td>
-      {% if entry.status != 'done' %}
       <form method="post" action="/run/queue/{{ entry.id }}/remove{% if render_run %}?render_run={{ render_run|urlencode }}{% endif %}">
         <button type="submit" class="btn-sm" data-run-button {% if snapshot.running %}disabled{% endif %}>Entfernen</button>
       </form>
-      {% elif entry.run_name %}
-      <a href="/report?run={{ entry.run_name|urlencode }}">Report</a>
-      {% endif %}
     </td>
   </tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
-{% else %}
-<p class="empty">Keine Renderpläne in der Warteschlange.</p>
-{% endif %}
-{% if queue_open %}
 <form method="post" class="actions" action="/run/queue/start{% if render_run %}?render_run={{ render_run|urlencode }}{% endif %}">
   <button class="primary" type="submit" data-run-button {% if snapshot.running %}disabled{% endif %}>Warteschlange starten / fortsetzen</button>
 </form>
 <p class="hint">Die Runs laufen in Listenreihenfolge. Scoring-Fehler halten die Warteschlange nicht an; fehlende Scores kannst du unten nachholen. Nach einem Renderfehler oder Neustart hier fortsetzen. Einen defekten Eintrag kannst du entfernen, ohne bereits erzeugte Ergebnisse zu löschen.</p>
+</div>
 {% endif %}
 
 {% if not snapshot.running %}{{ live_progress }}{% endif %}
