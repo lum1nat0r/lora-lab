@@ -140,9 +140,10 @@ async def loras_scan(request: Request) -> RedirectResponse:
 @router.post("/loras/save")
 async def loras_save(request: Request) -> RedirectResponse:
     state = _state(request)
-    form = await request.form()
     project = state.project
     items = lora_catalog(project)
+    # The form sends subject and epoch for every row, plus checked picks and the submit button.
+    form = await request.form(max_fields=3 * len(items) + 1, max_files=0)
     picked: list[LoraEntry] = []
 
     try:

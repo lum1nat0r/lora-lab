@@ -296,6 +296,29 @@ def test_lora_selection_and_grid(web) -> None:
     assert "LoRAs: a_ep10<br>Szenarien: still_life, landscape" in page
 
 
+def test_lora_selection_with_large_catalog(web) -> None:
+    client, target, _ = web
+    save_all_loras(target, [
+        {"id": f"candidate_{index}", "subject": "subject_a",
+         "file": f"a/{index}.safetensors", "epoch": index}
+        for index in range(500)
+    ])
+    items = client.get("/loras").context["items"]
+    data = {"continue": "1"}
+    for item in items:
+        index = item["index"]
+        data[f"subject_{index}"] = item["subject"]
+        data[f"epoch_{index}"] = str(item["epoch"])
+    data.update({f"pick_{index}": "on" for index in range(7)})
+    assert len(data) > 1000
+
+    response = client.post("/loras/save", data=data, follow_redirects=False)
+    assert response.status_code == 303, response.text
+    assert response.headers["location"].startswith("/run?ok=")
+    saved = yaml.safe_load((target / "config/local/loras.yaml").read_text())["loras"]
+    assert [item["id"] for item in saved] == [f"candidate_{index}" for index in range(7)]
+
+
 def test_lora_rescan_keeps_saved_assignment_for_unselected_file(web, monkeypatch):
     client, target, tmp_path = web
     models = tmp_path / "models"
