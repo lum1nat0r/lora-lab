@@ -346,6 +346,9 @@ function renderImageSlide() {
   image.alt = `${d.scenario} · ${d.lora} · Epoche ${d.epoch}`;
   document.getElementById("im-link").href = d.path;
   document.getElementById("im-open-btn").href = d.path;
+  const compare = document.getElementById("im-compare");
+  compare.hidden = !d.compareUrl;
+  compare.href = d.compareUrl || "#";
   document.getElementById("im-lora").textContent = d.lora || "–";
   document.getElementById("im-ep-str").textContent = `Epoche ${d.epoch} · Stärke ${d.strength}`;
   document.getElementById("im-scen-seed").textContent = `${d.scenario} · Seed ${d.seed}`;

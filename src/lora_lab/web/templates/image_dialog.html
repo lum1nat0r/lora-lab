@@ -1,0 +1,39 @@
+<dialog id="img-modal" class="image-dialog" aria-labelledby="im-title" onclick="if(event.target===this)this.close()">
+  <div>
+    <div class="head">
+      <strong id="im-title">Bilddetails</strong>
+      <button type="button" class="btn-sm" onclick="this.closest('dialog').close()" autofocus>Schließen</button>
+      <div class="img-modal-nav" role="group" aria-label="Bildnavigation">
+        <button id="im-prev" type="button" class="btn-sm" aria-keyshortcuts="ArrowLeft" onclick="stepImage(-1)">← Zurück</button>
+        <span id="im-position" class="muted" role="status"></span>
+        <button id="im-next" type="button" class="btn-sm" aria-keyshortcuts="ArrowRight" onclick="stepImage(1)">Weiter →</button>
+      </div>
+    </div>
+    <div class="body img-modal-body">
+      <div class="img-modal-preview">
+        <a id="im-link" href="#" target="_blank" title="Originalbild in neuem Tab öffnen">
+          <img id="im-img" alt="Vorschau">
+        </a>
+      </div>
+      <div class="img-modal-meta">
+        <table>
+          <tr><th>LoRA</th><td id="im-lora"></td></tr>
+          <tr><th>Epoche / Stärke</th><td id="im-ep-str"></td></tr>
+          <tr><th>Szenario / Seed</th><td id="im-scen-seed"></td></tr>
+          <tr><th>Status</th><td id="im-status"></td></tr>
+          <tr><th>Gesamt-Score</th><td><strong id="im-utility"></strong></td></tr>
+          <tr><th>Gesicht (Identity)</th><td id="im-identity"></td></tr>
+          <tr id="im-leakage-row" hidden><th>Train-Ähnlichkeit</th><td id="im-leakage"></td></tr>
+          <tr><th>Prompt (Adherence)</th><td id="im-adherence"></td></tr>
+          <tr id="im-adherence-details-row" hidden><th>Prompt-Checkliste</th><td id="im-adherence-details"></td></tr>
+          <tr><th>Qualität (Quality)</th><td id="im-quality"></td></tr>
+          <tr id="im-defects-row" hidden><th>Defekte (VLM)</th><td id="im-defects" class="err"></td></tr>
+        </table>
+        <div class="actions">
+          <a id="im-open-btn" class="button primary" href="#" target="_blank">Vollbild in neuem Tab öffnen ↗</a>
+          <a id="im-compare" class="button" href="#" hidden>Varianten dieses Seeds vergleichen</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</dialog>

@@ -62,6 +62,7 @@ def _format_adherence_details(
 
 def samples_from_store(
     store: Store, run_id: int | None = None, *, project: ProjectConfig | None = None,
+    image_ids: list[int] | None = None,
 ) -> list[Sample]:
     @cache
     def context(run_id: int) -> tuple[WorkflowBindings | None, set[str]]:
@@ -72,7 +73,7 @@ def samples_from_store(
         return None, {key for key, scenario in project.scenarios.items() if scenario.attributes} if project else set()
 
     samples = []
-    for row in store.scored_images(run_id, completed_only=project is not None):
+    for row in store.scored_images(run_id, completed_only=project is not None, image_ids=image_ids):
         critical = row["critical"]
         id_meta = _row_meta(row, "identity_meta")
         adh_meta = _row_meta(row, "adherence_meta")
@@ -390,9 +391,10 @@ def build_report(
                 "cohort": (subject, profile, condition),
                 "scenario": scenario,
                 "seed": seed,
+                "context": render_context,
                 "by_op": slots,
             }
-            for (subject, profile, condition, scenario, seed, _), slots in sorted(compare_slots.items())
+            for (subject, profile, condition, scenario, seed, render_context), slots in sorted(compare_slots.items())
         ],
         "results": [
             {

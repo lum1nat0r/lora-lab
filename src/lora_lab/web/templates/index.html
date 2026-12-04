@@ -17,10 +17,19 @@
 <section class="lab-contact" aria-labelledby="recent-title">
   <h2 id="recent-title">Letzte Bilder</h2>
   {% if recent %}
-  <div class="contact-sheet">
-    {% for img in recent %}
+  <div class="contact-sheet" data-image-gallery>
+    {% for entry in recent %}
+    {% set img = entry.img %}
     <figure>
-      <img src="/images/{{ img.path }}" alt="Render für {{ img.scenario }}" loading="lazy">
+      <button type="button" class="shot shot-clickable" aria-haspopup="dialog" onclick="openImageModal(this)"
+              data-path="/images/{{ img.path }}" data-lora="{{ img.lora_id }}" data-epoch="{{ img.epoch }}"
+              data-strength="{{ img.strength }}" data-scenario="{{ img.scenario }}" data-seed="{{ img.seed }}"
+              data-identity="{{ '%.0f%%'|format(img.identity * 100) if img.identity is not none else 'nicht gemessen' }}"
+              data-adherence="{{ '%.0f%%'|format(img.adherence * 100) if img.adherence is not none else 'nicht gemessen' }}"
+              data-quality="{{ '%.0f%%'|format(img.quality * 100) if img.quality is not none else 'nicht gemessen' }}"
+              data-defects="{{ img.defects|join(', ') }}" data-compare-url="{{ entry.compare_url }}">
+        <img src="/images/{{ img.path }}" alt="Details: {{ img.lora_id }} · {{ img.scenario }} · Seed {{ img.seed }}" loading="lazy">
+      </button>
       <figcaption>
         <strong>{{ img.scenario }}</strong><span>Seed {{ img.seed }}</span>
         <small>{{ img.subject }} / Epoche {{ img.epoch }} / Stärke {{ img.strength }}</small>
@@ -41,4 +50,5 @@
   <li><div><h2><a href="/report">Ergebnisse vergleichen</a></h2>
     <p>{{ images }} gespeicherte Bilder</p></div></li>
 </ol>
+{% if recent %}{% include "image_dialog.html" %}{% endif %}
 {% endblock %}

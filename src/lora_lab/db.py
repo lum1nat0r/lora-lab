@@ -526,12 +526,18 @@ class Store:
 
     def scored_images(
         self, run_id: int | None = None, *, completed_only: bool = False,
+        image_ids: list[int] | None = None,
     ) -> list[sqlite3.Row]:
         conditions = ["j.status = 'done'"] if completed_only else []
         if run_id is not None:
             conditions.append("j.run_id = ?")
-        where = "WHERE " + " AND ".join(conditions) if conditions else ""
         params: tuple[Any, ...] = (run_id,) if run_id is not None else ()
+        if image_ids is not None:
+            if not image_ids:
+                return []
+            conditions.append(f"i.id IN ({','.join('?' for _ in image_ids)})")
+            params += tuple(image_ids)
+        where = "WHERE " + " AND ".join(conditions) if conditions else ""
         query = f"""
             SELECT i.id, i.path, j.subject, j.lora_id, j.epoch, j.strength, j.scenario, j.seed,
                    j.condition, j.profile, j.run_id, j.prompt_json,

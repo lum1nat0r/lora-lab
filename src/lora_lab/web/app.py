@@ -13,6 +13,8 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from ..analyze.agreement import calibration
+from ..analyze.report import gate_by_calibration, samples_from_store
 from ..config import ProjectConfig, load_project
 from ..db import Store
 from . import routes_loras, routes_review, routes_runs, routes_setup
@@ -104,7 +106,15 @@ def create_app(
         scenarios = len(project.scenario_list())
         with store() as db:
             counts = db.counts()
-            recent = list(db.recent_images(24))
+            images_recent = list(db.recent_images(24))
+            samples = gate_by_calibration(samples_from_store(
+                db, image_ids=[row["id"] for row in images_recent],
+            ), calibration(db))
+            recent = [dict(img=sample, compare_url="/report?" + urlencode({
+                "scenario": sample.scenario, "seed": sample.seed, "subject": sample.subject,
+                "profile": sample.profile, "condition": sample.condition,
+                "context": sample.render_context or "",
+            }) + "#compare-section") for sample in reversed(samples)]
             images = db.image_count()
             if snapshot["running"]:
                 next_step = ("/run#run-live", "Fortschritt ansehen", "Ein Auftrag läuft bereits.")
@@ -147,6 +157,13 @@ def create_app(
         group: str = "scenario",
     ) -> HTMLResponse:
         payload = report_payload(_run_id_from_name(state, run))
+        rows = payload["compare"]
+        query = request.query_params
+        scope_keys = ("subject", "profile", "condition", "context")
+        compare_scope = {key: query[key] for key in scope_keys} if all(key in query for key in scope_keys) else {}
+        if compare_scope:
+            cohort_filter = tuple(compare_scope[key] for key in scope_keys[:3])
+            rows = [row for row in rows if row["cohort"] == cohort_filter and row["context"] == compare_scope["context"]]
         db = store()
         try:
             runs = [dict(r) for r in db.runs()]
@@ -160,7 +177,8 @@ def create_app(
                 "project": state.project,
                 "payload": payload,
                 "by_epoch": group == "epoch",
-                "compare_groups": _compare_groups(payload["compare"], group == "epoch"),
+                "compare_groups": _compare_groups(rows, group == "epoch"),
+                "compare_scope": compare_scope,
                 "runs": runs,
                 "selected": run,
                 "paired": paired,

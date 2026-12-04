@@ -84,6 +84,8 @@ def test_dashboard_and_report_render(root: Path, tmp_path: Path) -> None:
     assert index.status_code == 200
     assert '<a href="/" aria-current="page">Übersicht</a>' in index.text
     assert 'href="/report">Auswertung öffnen' in index.text
+    assert 'data-compare-url="/report?scenario=landscape&amp;seed=1&amp;subject=subject_a' in index.text
+    assert '<dialog id="img-modal"' in index.text
 
     report = client.get("/report")
     assert report.status_code == 200
