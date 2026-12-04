@@ -255,6 +255,13 @@ class Store:
             " FROM run_queue q LEFT JOIN runs ON runs.id = q.run_id ORDER BY q.id"
         ))
 
+    def used_render_seeds(self) -> set[int]:
+        rows = self.conn.execute("""
+            SELECT seed FROM jobs
+            UNION SELECT v.value FROM run_queue q, json_each(q.plan, '$.grid.seeds') v
+        """)
+        return {int(row[0]) for row in rows}
+
     def next_queued_run(self) -> sqlite3.Row | None:
         return self.conn.execute(
             "SELECT * FROM run_queue WHERE status != 'done' ORDER BY id LIMIT 1"
@@ -486,6 +493,7 @@ class Store:
         strength: float | None = None,
         job_ids: Iterable[int] | None = None,
         image_ids: tuple[int, int] | None = None,
+        scenario: str | None = None,
         subject: str | None = None,
         profile: str | None = None,
         condition: str | None = None,
@@ -511,6 +519,7 @@ class Store:
             ("jobs.subject", subject),
             ("jobs.profile", profile),
             ("jobs.condition", condition),
+            ("jobs.scenario", scenario),
         ):
             if value is not None:
                 clauses.append(f"{column} = ?")

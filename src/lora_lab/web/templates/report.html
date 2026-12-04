@@ -272,8 +272,8 @@
     </div>
   </details>
 
-  <h2>Szenario-Matrix</h2>
-  <p class="hint">Wähle einen Wert, um die Bilder dieses Szenarios zu vergleichen.</p>
+  <h2 id="scenario-matrix">Szenario-Matrix</h2>
+  <p class="hint">Wähle einen Wert, um die Bilder dieses Szenarios zu vergleichen.{% if not can_retest %} Für einen gezielten Nachtest oben einen Lauf mit gespeichertem Renderplan auswählen.{% endif %}</p>
   <div class="table-scroll" role="region" aria-label="Szenario-Matrix" tabindex="0">
   <table class="matrix">
     <tr>
@@ -291,6 +291,10 @@
                   aria-label="{{ op }} in {{ s }}: {{ '%.0f%%'|format(cell.mean * 100) }}, {{ cell.n }} Bilder vergleichen">
             {{ '%.0f%%'|format(cell.mean * 100) }} <span class="cell-sub">{{ cell.n }}×</span>
           </button>
+          {% if can_retest and cell.images[0].cohort[2] != 'base_only' %}
+          <a class="btn-sm" href="/run/retest?source={{ selected|urlencode }}&amp;scenario={{ s|urlencode }}&amp;a={{ op|urlencode }}"
+             aria-label="{{ op }} in {{ s }} nachtesten">Nachtesten</a>
+          {% endif %}
         </td>
         {% else %}
         <td class="dim">–</td>

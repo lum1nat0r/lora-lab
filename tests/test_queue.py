@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from lora_lab.analyze.stats import op_of
 from lora_lab.comfy.client import ComfyClient
 from lora_lab.comfy.workflow import load_workflow
 from lora_lab.config import Attribute, LoraEntry, Scenario
@@ -114,6 +115,38 @@ def _finish(client):
 
 def _statuses(snapshot):
     return [entry["status"] for entry in snapshot["queue"]]
+
+
+def test_retest_preserves_source_and_reserves_fresh_seeds(queue_project, comfy):
+    p = queue_project
+    p.grid.loras.append(_lora(Y, "y3"))
+    p.grid.strengths = [0.8, 1.0]
+    client = TestClient(create_app(p))
+    _post(client, "generate", mode="resume", name="Original")
+    assert _finish(client)["error"] is None
+    a, b = [op_of("y1", "subject_b", 0, strength, p.grid.profile, "lora") for strength in (0.8, 1.0)]
+    params = {"source": "Original", "scenario": "day", "a": a, "b": b}
+    # Setup changes must not affect the frozen follow-up.
+    p.grid.loras.clear()
+    p.scenarios.clear()
+    page = client.get("/run/retest", params=params)
+    assert "2 Einstellungen × 4 neue Seeds = 8 geplante Bilder" in page.text
+    assert 'name="seeds" value="1,2,3,4"' in page.text
+    _post(client, "retest", **params, seeds="1,2,3,4")
+    _post(client, "retest", ok=False, **params, seeds="1,2,3,4")
+    _post(client, "retest", ok=False, **dict(params, b="invalid"), seeds="5,6,7,8")
+    with Store(p.db_path) as store:
+        entry = store.next_queued_run()
+        plan = json.loads(entry["plan"])
+        assert len(store.queued_runs()) == 1
+    assert plan["grid"]["seeds"] == [1, 2, 3, 4]
+    assert [(item["id"], item["strengths"]) for item in plan["grid"]["loras"]] == [("y1", [0.8, 1.0])]
+    assert set(plan["scenarios"]) == {"day"}
+    _post(client, "queue/start")
+    assert _finish(client)["error"] is None
+    rendered = [ev for ev in comfy[0] if ev[0] == "render" and ev[-1] != 11]
+    assert sorted(ev[-1] for ev in rendered) == [1, 1, 2, 2, 3, 3, 4, 4]
+    assert all(ev[1].endswith("y1.safetensors") and "daylight" in ev[2] for ev in rendered)
 
 
 def test_queue_freezes_selected_loras_and_scenarios_per_entry(queue_project, comfy, monkeypatch):

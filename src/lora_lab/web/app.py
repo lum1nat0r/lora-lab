@@ -157,7 +157,8 @@ def create_app(
         group: str = "scenario",
         reference: bool = False,
     ) -> HTMLResponse:
-        payload = report_payload(_run_id_from_name(state, run))
+        run_id = _run_id_from_name(state, run)
+        payload = report_payload(run_id)
         rows = payload["compare"]
         query = request.query_params
         scope_keys = ("subject", "profile", "condition", "context")
@@ -169,6 +170,7 @@ def create_app(
         try:
             runs = [dict(r) for r in db.runs()]
             paired = _paired(db, state.project, payload, a, b, a_run, b_run) if a and b else None
+            can_retest = run_id is not None and db.run_manifest(run_id) is not None
         finally:
             db.close()
         return TEMPLATES.TemplateResponse(
@@ -180,6 +182,7 @@ def create_app(
                 "by_epoch": group == "epoch",
                 "compare_groups": _compare_groups(rows, group == "epoch"),
                 "compare_scope": compare_scope,
+                "can_retest": can_retest,
                 "runs": runs,
                 "selected": run,
                 "paired": paired,

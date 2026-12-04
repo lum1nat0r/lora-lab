@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Szenario nachtesten{% endblock %}
+{% block content %}
+<h1>Szenario nachtesten: {{ scenario }}</h1>
+<p>Quelllauf: <strong>{{ source }}</strong>. Workflow, Prompt und übrige Rendereinstellungen stammen aus dem gespeicherten Plan.</p>
+<p><a href="/report?run={{ source|urlencode }}#scenario-matrix">Zurück zur Szenario-Matrix</a></p>
+{% if error %}
+<div class="flash err">{{ error }}</div>
+{% else %}
+<p>Erste Einstellung: <strong>{{ a }}</strong></p>
+<form method="get" action="/run/retest" class="actions">
+  <input type="hidden" name="source" value="{{ source }}">
+  <input type="hidden" name="scenario" value="{{ scenario }}">
+  <input type="hidden" name="a" value="{{ a }}">
+  <div>
+    <label for="retest-peer">Zweite Einstellung mit gemeinsamem Seed</label>
+    <select id="retest-peer" name="b" required>
+      <option value="">Einstellung auswählen</option>
+      {% for op in options %}<option value="{{ op }}"{% if b == op %} selected{% endif %}>{{ op }}</option>{% endfor %}
+    </select>
+  </div>
+  <button type="submit">Vorschau anzeigen</button>
+</form>
+{% if jobs %}
+<section class="card" aria-labelledby="retest-preview">
+  <h2 id="retest-preview">Nachtest-Vorschau</h2>
+  <p><strong>2 Einstellungen × {{ seeds|length }} neue Seeds = {{ jobs }} geplante Bilder</strong></p>
+  <p>{{ a }} und {{ b }} · Seeds: {{ seeds|join(', ') }}</p>
+  <form method="post" action="/run/retest" class="actions">
+    <input type="hidden" name="source" value="{{ source }}">
+    <input type="hidden" name="scenario" value="{{ scenario }}">
+    <input type="hidden" name="a" value="{{ a }}">
+    <input type="hidden" name="b" value="{{ b }}">
+    <input type="hidden" name="seeds" value="{{ seeds|join(',') }}">
+    <button class="primary" type="submit">Nachtest einreihen</button>
+    <label class="inline-check"><input type="checkbox" name="auto_score" value="1"> Nach dem Rendern bewerten</label>
+  </form>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

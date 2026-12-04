@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from collections import Counter, defaultdict
+from itertools import count, islice
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -13,10 +14,12 @@ from fastapi.templating import Jinja2Templates
 
 from ..analyze.agreement import calibration
 from ..analyze.report import gate_by_calibration, samples_from_store
+from ..analyze.stats import op_of
+from ..analyze.tournament import render_cell, row_op
 from ..comfy.workflow import WorkflowError, load_workflow
 from ..config import ProjectConfig
 from ..db import Store
-from ..experiment import load_api, manifest
+from ..experiment import comparison_context, load_api, manifest
 from ..grid import expand, smoke_jobs
 from .runner import frozen_render, remaining_renders
 from .state import vlm_configured
@@ -138,6 +141,87 @@ def run_page(
             ).is_file(),
         },
     )
+
+
+RETEST_SEEDS = 4
+
+
+def _retest(store: Store, project: ProjectConfig, source: str, scenario: str, a: str, b: str) -> dict:
+    project, workflow, run_id = frozen_render(project, store, source)
+    if scenario not in project.scenarios:
+        raise ValueError("Dieses Szenario ist im gespeicherten Renderplan nicht enthalten.")
+    cells = defaultdict(set)
+    for row in store.images_for_run(run_id, scenario=scenario, completed_only=True):
+        context = comparison_context(row["prompt_json"], project.grid.bindings)
+        cells[render_cell(dict(row, render_context=context))].add(row_op(row))
+    peers = {op for ops in cells.values() if a in ops for op in ops if op != a}
+    selected = defaultdict(set)
+    options = set()
+    condition = None
+    for lora in project.grid.loras:
+        for mode in project.grid.conditions:
+            if mode == "base_only":
+                continue
+            for strength in lora.strengths or project.grid.strengths:
+                op = op_of(lora.id, lora.subject, lora.epoch, strength, project.grid.profile, mode)
+                if op in peers:
+                    options.add(op)
+                if op == a or (op == b and op in peers):
+                    selected[lora.id].add(strength)
+                if op == a:
+                    condition = mode
+    if condition is None or not options:
+        raise ValueError("Keine zweite Einstellung mit gemeinsamem Seed in diesem gespeicherten Lauf gefunden.")
+    result = {"options": sorted(options)}
+    if not b:
+        return result
+    if b not in options:
+        raise ValueError("Wähle eine zweite vergleichbare Einstellung aus dem Quelllauf.")
+    used = set(project.grid.seeds) | store.used_render_seeds()
+    seeds = list(islice((seed for seed in count(1) if seed not in used), RETEST_SEEDS))
+    loras = [lora.model_copy(update={"strengths": sorted(selected[lora.id])})
+             for lora in project.grid.loras if lora.id in selected]
+    grid = project.grid.model_copy(update={
+        "name": f"{source} · Nachtest {scenario}", "seeds": seeds, "scenarios": [scenario],
+        "conditions": [condition], "loras": loras,
+    })
+    planned = project.model_copy(update={"grid": grid})
+    jobs = len(expand(grid, planned.scenario_list(), planned.subjects))
+    if jobs != 2 * RETEST_SEEDS:
+        raise ValueError("Der Nachtest muss genau zwei Einstellungen enthalten.")
+    return dict(result, jobs=jobs, seeds=seeds, plan=manifest(planned, workflow))
+
+
+@router.get("/run/retest", response_class=HTMLResponse)
+def retest_page(request: Request, source: str, scenario: str, a: str, b: str = "") -> HTMLResponse:
+    project = _state(request).project
+    with Store(project.db_path) as store:
+        try:
+            preview = _retest(store, project, source, scenario, a, b)
+        except ValueError as exc:
+            preview = {"error": str(exc)}
+    return templates.TemplateResponse(request, "retest.html", {
+        "project": project, "source": source, "scenario": scenario, "a": a, "b": b, **preview,
+    })
+
+
+@router.post("/run/retest")
+async def retest_enqueue(request: Request) -> RedirectResponse:
+    form = await request.form()
+    source, scenario, a, b, seeds = (str(form.get(key, "")) for key in ("source", "scenario", "a", "b", "seeds"))
+    project = _state(request).project
+    try:
+        with Store(project.db_path) as store:
+            store.conn.execute("BEGIN IMMEDIATE")
+            plan = _retest(store, project, source, scenario, a, b)
+            if not b or seeds != ",".join(map(str, plan["seeds"])):
+                raise ValueError("Die Seed-Auswahl hat sich geändert. Prüfe die neue Vorschau.")
+            entry_id = store.enqueue_run(plan["plan"], auto_score=form.get("auto_score") == "1")
+    except ValueError as exc:
+        return RedirectResponse("/run/retest?" + urlencode({
+            "source": source, "scenario": scenario, "a": a, "b": b, "err": str(exc),
+        }), status_code=303)
+    return _flash("/run", ok=f"Nachtest #{entry_id} zur Warteschlange hinzugefügt.", anchor="#queue")
 
 
 @router.post("/run/queue/add")
