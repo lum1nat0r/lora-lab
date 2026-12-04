@@ -34,11 +34,9 @@ def _state(request: Request):
 
 def _flash(
     url: str, *, ok: str | None = None, err: str | None = None, render_run: str | None = None,
-    anchor: str = "", score_run: str | None = None,
+    anchor: str = "",
 ) -> RedirectResponse:
     params = {"render_run": render_run} if render_run else {}
-    if score_run:
-        params["score_run"] = score_run
     if ok:
         params["ok"] = ok
     if err:
@@ -319,8 +317,7 @@ async def run_score(request: Request) -> RedirectResponse:
         )
     except (ValueError, RuntimeError) as exc:
         return _flash("/run", err=str(exc), render_run=render_run)
-    return _flash("/run", ok="Bewertung gestartet.", render_run=render_run,
-                  score_run=run_name, anchor="#run-live")
+    return RedirectResponse("/run#run-live", status_code=303)
 
 
 @router.post("/run/stop")

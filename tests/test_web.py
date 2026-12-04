@@ -321,7 +321,7 @@ def test_score_progress_disables_actions(root, tmp_path, monkeypatch) -> None:
     try:
         response = client.post("/run/score", data={"run": "smoke", "mode": "missing"},
                                follow_redirects=False)
-        assert response.headers["location"].endswith("#run-live")
+        assert response.headers["location"] == "/run#run-live"
         assert started.wait(5)
         status = client.get("/api/run").json()
         assert status["running"]
@@ -381,8 +381,11 @@ def test_score_actions_are_scoped_to_completed_jobs(root, tmp_path, monkeypatch,
     assert client.get("/api/run").json()["kind"] is None
 
     scope = {"all_runs": "1"} if all_runs else {"run": "smoke"}
-    client.post("/run/score", data={"mode": mode, **scope})
+    response = client.post("/run/score", data={"mode": mode, **scope}, follow_redirects=False)
     app.state.lora.runner._thread.join(timeout=5)
+    page = client.get(response.headers["location"]).text
+    assert 'name="all_runs" value="1"' in page
+    assert 'name="run" value="smoke"' in page and 'name="run" value="other"' in page
     status = client.get("/api/run").json()
     assert status["error"] is None and not status["running"]
     assert sum(line.startswith("skip (already scored)") for line in status["log"]) == (mode == "missing")
