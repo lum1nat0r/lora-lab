@@ -325,6 +325,8 @@ def test_score_progress_disables_actions(root, tmp_path, monkeypatch) -> None:
         assert status["running"]
         assert status["progress"] == {"done": 0, "total": 4}
         page = client.get("/run").text
+        assert page.index('id="run-live"') < page.index('id="generate"')
+        assert page.count('id="run-live"') == 1
         assert page.count('name="mode" value="missing" data-run-button disabled') == 2
         assert page.count('name="mode" value="force" data-run-button disabled') == 2
     finally:
@@ -333,6 +335,8 @@ def test_score_progress_disables_actions(root, tmp_path, monkeypatch) -> None:
     status = client.get("/api/run").json()
     assert status["error"] is None and not status["running"]
     assert status["progress"] == {"done": 4, "total": 4}
+    page = client.get("/run").text
+    assert page.index('id="generate"') < page.index('id="run-live"')
 
 
 @pytest.mark.parametrize("mode", ["missing", "force"])

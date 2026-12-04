@@ -8,6 +8,36 @@
   {%- endif -%}
 {% endmacro %}
 {% block content %}
+{% set live_progress %}
+<section id="run-live" class="run-live" data-finished-at="{{ snapshot.finished_at or '' }}" aria-labelledby="run-progress-title">
+  <h2 id="run-progress-title">Fortschritt</h2>
+  <progress id="run-bar" aria-labelledby="run-label" max="{{ snapshot.progress.total or 1 }}"
+            {% if not snapshot.running or snapshot.progress.total %}value="{{ snapshot.progress.done }}"{% endif %}></progress>
+  <p class="muted" id="run-label" role="status">
+    {% if snapshot.kind %}
+      {% if snapshot.queue_id %}Queue #{{ snapshot.queue_id }} · {% endif %}
+      {{ 'Scoring' if snapshot.kind == 'score' or snapshot.phase == 'scoring'
+         else 'Warteschlange' if snapshot.kind == 'queue' and not snapshot.phase else 'Generierung' }} ·
+      {{ snapshot.error if snapshot.error else ('läuft' if snapshot.running else 'abgeschlossen') }} ·
+      {{ snapshot.progress.done }}/{{ snapshot.progress.total }} bearbeitet
+    {% else %}Kein Lauf gestartet.{% endif %}
+  </p>
+  <form method="post" action="/run/stop{% if render_run %}?render_run={{ render_run|urlencode }}{% endif %}">
+    <button class="danger" type="submit" id="run-stop" {% if not snapshot.running %}disabled{% endif %}>Pausieren</button>
+    <span class="hint">Ein bereits laufender ComfyUI-Prompt darf fertig werden.</span>
+  </form>
+  <details>
+    <summary>Protokoll</summary>
+    <pre class="log" id="run-log">{{ snapshot.log | join('\n') }}</pre>
+  </details>
+  {% if completed %}
+  <div class="actions">
+    <a class="button" href="#scoring">Zur Bewertung →</a>
+    <a class="button" href="/report">Auswertung öffnen</a>
+  </div>
+  {% endif %}
+</section>
+{% endset %}
 <h1>Rendern und bewerten</h1>
 <p class="muted">Rendere einen kurzen Test oder den vollständigen Plan. Die Bewertung prüft anschließend die gespeicherten Bilder.</p>
 <nav class="section-links" aria-label="Auf dieser Seite">
@@ -17,6 +47,7 @@
   {% if not snapshot.running %}<a href="#run-live">Fortschritt</a>{% endif %}
   <a href="#scoring">Bilder bewerten</a>
 </nav>
+{% if snapshot.running %}{{ live_progress }}{% endif %}
 
 <h2 id="generate">Bilder generieren</h2>
 {% if render_runs %}
@@ -125,34 +156,7 @@
 <p class="hint">Die Runs laufen in Listenreihenfolge. Scoring-Fehler halten die Warteschlange nicht an; fehlende Scores kannst du unten nachholen. Nach einem Renderfehler oder Neustart hier fortsetzen. Einen defekten Eintrag kannst du entfernen, ohne bereits erzeugte Ergebnisse zu löschen.</p>
 {% endif %}
 
-<section id="run-live" class="run-live" data-finished-at="{{ snapshot.finished_at or '' }}" aria-labelledby="run-progress-title">
-  <h2 id="run-progress-title">Fortschritt</h2>
-  <progress id="run-bar" aria-labelledby="run-label" max="{{ snapshot.progress.total or 1 }}"
-            {% if not snapshot.running or snapshot.progress.total %}value="{{ snapshot.progress.done }}"{% endif %}></progress>
-  <p class="muted" id="run-label" role="status">
-    {% if snapshot.kind %}
-      {% if snapshot.queue_id %}Queue #{{ snapshot.queue_id }} · {% endif %}
-      {{ 'Scoring' if snapshot.kind == 'score' or snapshot.phase == 'scoring'
-         else 'Warteschlange' if snapshot.kind == 'queue' and not snapshot.phase else 'Generierung' }} ·
-      {{ snapshot.error if snapshot.error else ('läuft' if snapshot.running else 'abgeschlossen') }} ·
-      {{ snapshot.progress.done }}/{{ snapshot.progress.total }} bearbeitet
-    {% else %}Kein Lauf gestartet.{% endif %}
-  </p>
-  <form method="post" action="/run/stop{% if render_run %}?render_run={{ render_run|urlencode }}{% endif %}">
-    <button class="danger" type="submit" id="run-stop" {% if not snapshot.running %}disabled{% endif %}>Pausieren</button>
-    <span class="hint">Ein bereits laufender ComfyUI-Prompt darf fertig werden.</span>
-  </form>
-  <details>
-    <summary>Protokoll</summary>
-    <pre class="log" id="run-log">{{ snapshot.log | join('\n') }}</pre>
-  </details>
-  {% if completed %}
-  <div class="actions">
-    <a class="button" href="#scoring">Zur Bewertung →</a>
-    <a class="button" href="/report">Auswertung öffnen</a>
-  </div>
-  {% endif %}
-</section>
+{% if not snapshot.running %}{{ live_progress }}{% endif %}
 
 <h2 id="scoring">Bilder bewerten{% if score_run %}: {{ score_run }}{% endif %}</h2>
 {% if score_run %}<a href="/run#scoring">Alle Bewertungsbereiche anzeigen</a>{% endif %}
