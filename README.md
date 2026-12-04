@@ -63,9 +63,10 @@ Most of the setup no longer needs a terminal. Open `http://<host>:8199/`:
 | **Blind-A/B** | vote between two anonymous images of the same scenario and seed; Bradley-Terry standings |
 | **Fizgig ↗** | opens the Fizgig trainer UI in a new tab; set its address with `FIZGIG_URL` (default `http://localhost`) |
 
-Use **Smoke-Test** for one comparable render per candidate, then **Grid
-fortsetzen** for the remaining cells. Choose a saved plan to continue its
-frozen grid after editing the current configuration. Under **Bilder bewerten**,
+Use **Smoke-Test** for one comparable render per candidate, or **Grid starten**
+to render the current grid. To render the remaining cells of an existing run,
+select its saved plan and use **Grid fortsetzen**. The buttons preview the
+number of new images (assuming one image per remaining job). Under **Bilder bewerten**,
 **Fehlende Scores berechnen** fills missing, incomplete or outdated scores
 without replacing matching scores. **Alle neu bewerten** also recalculates
 existing scores. Both actions are available per run and across all runs. Only
@@ -74,7 +75,7 @@ completed jobs with saved images are scored; nothing is rendered again.
 Choose candidates on **LoRAs** and scenarios under **Setup → Grid**. On
 **Run**, use **Name des Laufs** to name the current plan before rendering or
 queueing it, without changing the grid settings. **Renderplan zur Warteschlange
-hinzufügen** queues the same plan as **Grid fortsetzen**, whether it's the
+hinzufügen** queues the full render plan, whether it's the
 current grid or a saved render plan.
 Changes to the selection do not affect entries already queued. **Nach dem
 Rendern scoren** fills missing scores for that run before the next one starts.

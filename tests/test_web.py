@@ -309,11 +309,14 @@ def test_smoke_and_resume_render_plan(root, tmp_path, monkeypatch):
         data = {"mode": mode, "render_run": run or ""}
         res = client.post("/run/generate", data=data, follow_redirects=False)
         assert "ok=" in res.headers["location"]
+        assert res.headers["location"].endswith("#run-live")
         app.state.lora.runner._thread.join(timeout=5)
         status = client.get("/api/run").json()
         assert status["error"] is None and not status["running"]
 
-    assert 'name="limit"' not in client.get("/run").text
+    initial = client.get("/run").text
+    assert 'name="limit"' not in initial
+    assert f"Grid starten · ca. {len(planned)} neue Bilder" in initial
     generate("smoke")
     with Store(project.db_path) as store:
         run_id = store.run_by_name("new-render")["id"]
@@ -323,10 +326,13 @@ def test_smoke_and_resume_render_plan(root, tmp_path, monkeypatch):
     assert {row["strength"] for row in rendered} == {1.0}
     page = client.get("/run", params={"render_run": "new-render"}).text
     assert f"{len(planned) - len(rendered)} von {len(planned)} offen" in page
+    assert f"Grid fortsetzen · ca. {len(planned) - len(rendered)} neue Bilder" in page
     # Resume the same frozen plan after editing the current seed list.
     project.grid.seeds = [101]
     generate("resume", "new-render")
     assert len(submissions) == len(planned)
-    assert f"0 von {len(planned)} offen" in client.get("/run", params={"render_run": "new-render"}).text
+    finished = client.get("/run", params={"render_run": "new-render"}).text
+    assert f"0 von {len(planned)} offen" in finished
+    assert "Grid fortsetzen · 0 neue Bilder" in finished
     generate("resume", "new-render")
     assert len(submissions) == len(planned)

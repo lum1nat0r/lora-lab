@@ -195,7 +195,7 @@ async def run_generate(request: Request) -> RedirectResponse:
         state.runner.start("generate", state.runner.generate, mode, render_run, name=name)
     except (ValueError, RuntimeError) as exc:
         return _flash("/run", err=str(exc), render_run=render_run)
-    return _flash("/run", ok="Generierung gestartet.", render_run=render_run)
+    return _flash("/run", ok="Generierung gestartet.", render_run=render_run, anchor="#run-live")
 
 
 @router.post("/run/score")
