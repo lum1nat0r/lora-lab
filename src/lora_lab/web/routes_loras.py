@@ -171,4 +171,5 @@ async def loras_save(request: Request) -> RedirectResponse:
     except (ConfigError, ValueError) as exc:
         return _flash("/loras", err=str(exc))
 
-    return _flash("/loras", ok=f"{len(picked)} LoRAs selected")
+    target = "/run" if form.get("continue") == "1" else "/loras"
+    return _flash(target, ok=f"{len(picked)} LoRAs ausgewählt.")

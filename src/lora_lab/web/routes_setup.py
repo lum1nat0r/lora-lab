@@ -545,7 +545,8 @@ async def grid_save(request: Request) -> RedirectResponse:
         state.reload()
     except (ConfigError, ValueError) as exc:
         return _flash("/setup/grid", err=str(exc))
-    return _flash("/setup/grid", ok="grid saved")
+    target = "/run" if form.get("continue") == "1" else "/setup/grid"
+    return _flash(target, ok="Grid gespeichert.")
 
 
 # -- vlm settings -----------------------------------------------------------

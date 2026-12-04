@@ -238,9 +238,13 @@ def test_lora_selection_and_grid(web) -> None:
     assert 'data-family="b"' in page.text
     assert "selectGroupFinal" in page.text
 
+    invalid = client.post("/loras/save", data={"pick_0": "on", "epoch_0": "ungültig", "continue": "1"},
+                          follow_redirects=False)
+    assert invalid.headers["location"].startswith("/loras?err=")
     response = client.post(
         "/loras/save",
         data={
+            "continue": "1",
             "pick_0": "on",
             "subject_0": "subject_a",
             "epoch_0": "10",
@@ -249,7 +253,7 @@ def test_lora_selection_and_grid(web) -> None:
         },
         follow_redirects=False,
     )
-    assert response.status_code == 303
+    assert response.headers["location"].startswith("/run?ok=")
 
     loras = yaml.safe_load((local / "loras.yaml").read_text())["loras"]
     assert [item["id"] for item in loras] == ["a_ep10"]
@@ -261,9 +265,12 @@ def test_lora_selection_and_grid(web) -> None:
     assert grid.status_code == 200
     assert "Name des Laufs" not in grid.text
     grid_name = client.app.state.lora.project.grid.name
+    invalid = client.post("/setup/grid/save", data={"continue": "1"}, follow_redirects=False)
+    assert invalid.headers["location"].startswith("/setup/grid?err=")
     response = client.post(
         "/setup/grid/save",
         data={
+            "continue": "1",
             "strengths": "0.8, 1.0",
             "seeds": "1, 2",
             "scenarios": ["still_life", "landscape"],
@@ -274,7 +281,7 @@ def test_lora_selection_and_grid(web) -> None:
         },
         follow_redirects=False,
     )
-    assert response.status_code == 303
+    assert response.headers["location"].startswith("/run?ok=")
     saved = yaml.safe_load((local / "grid.yaml").read_text())
     assert saved["name"] == grid_name
     assert saved["loras_file"] == "config/local/loras.yaml"
