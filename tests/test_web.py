@@ -63,6 +63,12 @@ def test_dashboard_and_report_render(root: Path, tmp_path: Path) -> None:
     assert "Szenario-Matrix" in report.text
     assert "Side-by-Side Bildvergleich" in report.text
     assert "/images/images/" in report.text
+    assert "4 von 4 Bildern im Ranking" in report.text
+    assert "Gesichtstreue: <strong>0/4</strong>" in report.text
+    assert "Prompt-Treue: <strong>0/4</strong>" in report.text
+    assert "Bildqualität: <strong>4/4</strong>" in report.text
+    assert report.text.index('id="manage-runs"') < report.text.index('action="/report/delete-run"')
+    assert 'name="all_runs" value="1"' in report.text
 
     api = client.get("/api/report").json()
     assert api["samples"] == 4
@@ -119,6 +125,17 @@ def test_dashboard_recommends_next_step(root, tmp_path, monkeypatch, stage, targ
         monkeypatch.setattr(app.state.lora.runner, "snapshot", lambda: {"running": True})
     page = TestClient(app).get("/").text
     assert f'class="button primary" href="{target}"' in page
+
+
+def test_unscored_filtered_report_shows_coverage_and_run_management(root, tmp_path):
+    project = _seed(root, tmp_path, scored=False)
+    client = TestClient(create_app(project))
+    page = client.get("/report", params={"run": "smoke"}).text
+    assert "0 von 4 Bildern im Ranking" in page
+    assert "Bildqualität: <strong>0/4</strong>" in page
+    assert 'href="/run#scoring"' in page
+    assert "Runs verwalten · smoke" in page
+    assert 'name="all_runs" value="1"' not in page
 
 
 def test_report_deletion_requires_exact_scope(root: Path, tmp_path: Path) -> None:
