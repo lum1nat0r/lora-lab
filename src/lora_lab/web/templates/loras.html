@@ -10,10 +10,10 @@
 </p>
 
 <form method="post" action="/loras/scan">
-  <label>Modellordner scannen</label>
-  <div class="row">
-    <input name="path" value="{{ scan_path }}">
-    <button class="button" type="submit">Scannen</button>
+  <div class="field-action">
+    <label for="scan-path">Modellordner scannen</label>
+    <input id="scan-path" name="path" value="{{ scan_path }}">
+    <button type="submit">Scannen</button>
   </div>
   <div class="hint">Es werden nur LoRAs übernommen, deren Trigger oder Pfad zu einem Subjekt passt (Pfade relativ zu {{ scan_path }}).</div>
 </form>
@@ -76,6 +76,7 @@
       </div>
     </summary>
 
+    <div class="table-scroll" role="region" aria-label="LoRAs in {{ group.folder }}" tabindex="0">
     <table>
       <tr><th></th><th>ID</th><th>Datei</th><th>Epoche</th><th>Subjekt</th><th>Info</th></tr>
       {% for item in group.entries %}
@@ -103,6 +104,7 @@
       </tr>
       {% endfor %}
     </table>
+    </div>
   </details>
   {% endfor %}
 

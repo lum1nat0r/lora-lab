@@ -56,7 +56,12 @@
     <li>{{ label }}: <strong>{{ measured }}/{{ total }}</strong>{% if measured < total %} <span class="muted">· {{ total - measured }} ohne nutzbaren Score</span>{% endif %}</li>
   {% endfor %}
   </ul>
-  <p class="hint">Pro Vergleichsgruppe zählen nur gemeinsame Achsen mit kompatiblen Scores. Die Standardgewichte (45/35/20) gelten, wenn alle drei Achsen vergleichbar sind.</p>
+  <p class="hint">Der Report rechnet mit gespeicherten Scores und bewertet keine Bilder selbst. Ein Ranking ist auch ohne VLM möglich.</p>
+  <details class="help-box">
+    <summary>Wie entsteht der Gesamt-Score?</summary>
+    <p>Bildqualität misst Auflösung und Schärfe. Ein Vision-Sprachmodell (VLM) prüft Prompt-Merkmale und Bildfehler. Gesichtstreue wird separat anhand von Referenzbildern gemessen.</p>
+    <p>Der Gesamt-Score nutzt nur die gemeinsamen, kompatiblen Achsen pro Vergleichsgruppe. Die Standardgewichte (45/35/20) gelten, wenn alle drei Achsen vergleichbar sind.</p>
+  </details>
   {% if payload.samples < payload.total_images %}
   <p class="hint">Bilder ohne vergleichbare Scores kannst du unten trotzdem direkt vergleichen.</p>
   {% endif %}
@@ -123,6 +128,7 @@
 
   <h2>1 · Ranking der Einstellungen <span class="muted" style="text-transform:none;letter-spacing:0">· {{ payload.samples }} bewertete Bilder · Klick auf „Bilder“ klappt die Vorschau auf</span></h2>
   <p class="hint">Platzierungen gelten nur innerhalb desselben Subjekts, Profils und derselben Bedingung. Die Abdeckung zeigt gemessene Bilder je Achse; in den Gesamtwert gehen nur durchgängig gemessene Achsen ein.</p>
+  <div class="table-scroll" role="region" aria-label="Ranking" tabindex="0">
   <table>
     <tr>
       <th title="Platzierung nach unterer Sicherheitsgrenze (LCB95)">#</th>
@@ -229,6 +235,7 @@
     </tr>
     {% endfor %}
   </table>
+  </div>
 
   <details class="help-box">
     <summary>Was bedeuten die Spalten genau?</summary>
@@ -241,6 +248,7 @@
   </details>
 
   <h2>2 · Szenario-Matrix <span class="muted" style="text-transform:none;letter-spacing:0">· Klicke auf eine Zelle, um genau diese Bilder darunter zu sehen</span></h2>
+  <div class="table-scroll" role="region" aria-label="Szenario-Matrix" tabindex="0">
   <table class="matrix">
     <tr>
       <th>Einstellung</th>
@@ -266,10 +274,11 @@
     </tr>
     {% endfor %}
   </table>
+  </div>
 
   {% if payload.strength_series|length > 0 or payload.epoch_series|length > 0 %}
   <div class="row" style="margin-top:18px">
-    <div>
+    <div class="table-scroll" role="region" aria-label="Stärke-Verlauf" tabindex="0">
       <h2>Stärke-Verlauf</h2>
       <table>
         <tr><th>LoRA</th><th>Score nach Stärke</th></tr>
@@ -285,7 +294,7 @@
         {% endfor %}
       </table>
     </div>
-    <div>
+    <div class="table-scroll" role="region" aria-label="Epochen-Verlauf" tabindex="0">
       <h2>Epochen-Verlauf</h2>
       <table>
         <tr><th>LoRA</th><th>Score nach Epoche</th></tr>
@@ -305,24 +314,26 @@
   {% endif %}
 
   <h2 id="paired-section">Gepaarter Vergleich <span class="muted" style="text-transform:none;letter-spacing:0">· A gegen B nur auf Szenario/Seed-Zellen, die beide gerendert haben – z. B. neuer Trainingslauf gegen alten</span></h2>
-  <form method="get" action="/report#paired-section" class="compare-toolbar">
+  <form method="get" action="/report#paired-section" class="compare-toolbar paired-form">
     <input type="hidden" name="run" value="{{ selected or '' }}">
     <datalist id="op-list">{% for op in payload.operating_points %}<option value="{{ op }}">{% endfor %}</datalist>
-    <div class="group-meta" style="flex:1">
-      <label style="margin:0">A</label>
-      <input name="a" list="op-list" value="{{ pair_query.a or '' }}" placeholder="lora@ep20@s1" style="width:auto;flex:1">
-      <select name="a_run" class="select-sm">
+    <div class="field-action">
+      <label for="pair-a">Einstellung A</label>
+      <input id="pair-a" name="a" list="op-list" value="{{ pair_query.a or '' }}" placeholder="lora@ep20@s1">
+      <select name="a_run" aria-label="Run für A">
         <option value="">alle Runs</option>
         {% for r in runs %}<option value="{{ r.name }}" {% if pair_query.a_run == r.name %}selected{% endif %}>{{ r.name }}</option>{% endfor %}
       </select>
-      <label style="margin:0 0 0 10px">B</label>
-      <input name="b" list="op-list" value="{{ pair_query.b or '' }}" placeholder="lora@ep30@s1" style="width:auto;flex:1">
-      <select name="b_run" class="select-sm">
+    </div>
+    <div class="field-action">
+      <label for="pair-b">Einstellung B</label>
+      <input id="pair-b" name="b" list="op-list" value="{{ pair_query.b or '' }}" placeholder="lora@ep30@s1">
+      <select name="b_run" aria-label="Run für B">
         <option value="">alle Runs</option>
         {% for r in runs %}<option value="{{ r.name }}" {% if pair_query.b_run == r.name %}selected{% endif %}>{{ r.name }}</option>{% endfor %}
       </select>
     </div>
-    <button type="submit" class="btn-sm primary">Vergleichen</button>
+    <button type="submit" class="primary">Vergleichen</button>
   </form>
   {% if paired %}
     {% if paired.error %}

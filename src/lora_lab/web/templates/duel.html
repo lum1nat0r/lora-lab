@@ -58,6 +58,7 @@ document.addEventListener("keydown", (e) => {
 {% if standings %}
 {% for group, rows in standings %}
 <h3>{{ group|join(' · ') }}</h3>
+<div class="table-scroll" role="region" aria-label="Duellstand: {{ group|join(' · ') }}" tabindex="0">
 <table>
   <tr>
     <th>#</th><th>Einstellung</th>
@@ -76,6 +77,7 @@ document.addEventListener("keydown", (e) => {
   </tr>
   {% endfor %}
 </table>
+</div>
 {% endfor %}
 <p class="hint">Überlappen sich die Bereiche zweier Einstellungen, ist der Unterschied noch nicht belastbar – weiter abstimmen.</p>
 {% else %}

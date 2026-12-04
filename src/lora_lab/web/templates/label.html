@@ -64,6 +64,7 @@
 {% endif %}
 
 <h2>Judge-Kalibrierung <span class="muted" style="text-transform:none;letter-spacing:0">· {{ labelled }} gelabelte Bilder</span></h2>
+<div class="table-scroll" role="region" aria-label="Judge-Kalibrierung" tabindex="0">
 <table>
   <tr><th>Judge</th><th>Status</th><th>κ</th><th>Übereinstimmung</th><th>Fragen</th><th>Schwächste Fragen</th></tr>
   {% for kind, info in calibration.items() %}
@@ -81,4 +82,5 @@
   </tr>
   {% endfor %}
 </table>
+</div>
 {% endblock %}

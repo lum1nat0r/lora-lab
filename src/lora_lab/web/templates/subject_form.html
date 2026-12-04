@@ -19,15 +19,15 @@
     </div>
   </div>
 
-  <label>Trainingsordner</label>
-  <div class="row">
+  <div class="field-action actions-field">
+    <label for="train_dir">Trainingsordner</label>
     <input name="train_dir" id="train_dir" value="{{ subject.train_dir or '' }}"
            placeholder="/datasets/alinamarzi_original-mix">
     <button type="button" class="button" onclick="openBrowser('train_dir')">Durchsuchen…</button>
   </div>
 
-  <label>Referenzordner (held-out)</label>
-  <div class="row">
+  <div class="field-action actions-field">
+    <label for="ref_dir">Referenzordner (held-out)</label>
     <input name="ref_dir" id="ref_dir" value="{{ subject.ref_dir or '' }}"
            placeholder="/datasets/_refs/{{ subject.id or 'subject' }}">
     <button type="button" class="button" onclick="openBrowser('ref_dir')">Durchsuchen…</button>

@@ -14,7 +14,8 @@
 </div>
 
 <h2>Szenarien</h2>
-<table>
+<div class="table-scroll" role="region" aria-label="Szenarien" tabindex="0">
+<table class="setup-table">
   <tr><th>ID</th><th>Kategorie</th><th>Attribute</th><th>Prompt</th><th></th></tr>
   {% for scenario in scenarios %}
   <tr>
@@ -22,30 +23,32 @@
     <td><span class="pill">{{ scenario.category }}</span></td>
     <td class="num">{{ scenario.attributes | length }}</td>
     <td class="muted">{{ scenario.prompt[:110] }}{% if scenario.prompt | length > 110 %}…{% endif %}</td>
-    <td style="white-space:nowrap">
-      <a href="/setup/scenarios/{{ scenario.id }}/edit">bearbeiten</a>
+    <td><div class="cell-actions">
+      <a class="button btn-sm" href="/setup/scenarios/{{ scenario.id }}/edit">Bearbeiten</a>
       <form method="post" action="/setup/scenarios/{{ scenario.id }}/delete"
-            style="display:inline" onsubmit="return confirm('Szenario {{ scenario.id }} löschen?')">
-        <button class="danger" type="submit">löschen</button>
+            onsubmit="return confirm('Szenario {{ scenario.id }} löschen?')">
+        <button class="danger btn-sm" type="submit">Löschen</button>
       </form>
-    </td>
+    </div></td>
   </tr>
   {% else %}
   <tr><td colspan="5" class="muted">Noch keine Szenarien.</td></tr>
   {% endfor %}
 </table>
+</div>
 
 <h2>Szenarien importieren</h2>
 <form method="post" action="/setup/scenarios/import" enctype="multipart/form-data">
-  <div class="row">
-    <input type="file" name="file" accept=".yaml,.yml,.json" required>
+  <div class="field-action">
+    <input type="file" name="file" aria-label="Szenariendatei" accept=".yaml,.yml,.json" required>
     <button class="button" type="submit">Importieren</button>
   </div>
   <div class="hint">YAML oder JSON mit <code>scenarios:</code> — bestehende IDs werden überschrieben.</div>
 </form>
 
 <h2>Subjekte</h2>
-<table>
+<div class="table-scroll" role="region" aria-label="Subjekte" tabindex="0">
+<table class="setup-table">
   <tr><th>ID</th><th>Trigger</th><th>Referenzen</th><th>Trainingsordner</th><th></th></tr>
   {% for subject in subjects %}
   <tr>
@@ -53,19 +56,20 @@
     <td>{{ subject.trigger }}</td>
     <td class="num">{{ ref_counts.get(subject.id, 0) }}</td>
     <td class="muted">{{ subject.train_dir or '–' }}</td>
-    <td style="white-space:nowrap">
-      <a href="/setup/subjects/{{ subject.id }}/edit">bearbeiten</a> ·
-      <a href="/setup/subjects/{{ subject.id }}/refs">Referenzen</a>
+    <td><div class="cell-actions">
+      <a class="button btn-sm" href="/setup/subjects/{{ subject.id }}/edit">Bearbeiten</a>
+      <a class="button btn-sm" href="/setup/subjects/{{ subject.id }}/refs">Referenzen</a>
       <form method="post" action="/setup/subjects/{{ subject.id }}/delete"
-            style="display:inline" onsubmit="return confirm('Subjekt {{ subject.id }} löschen?')">
-        <button class="danger" type="submit">löschen</button>
+            onsubmit="return confirm('Subjekt {{ subject.id }} löschen?')">
+        <button class="danger btn-sm" type="submit">Löschen</button>
       </form>
-    </td>
+    </div></td>
   </tr>
   {% else %}
   <tr><td colspan="5" class="muted">Noch keine Subjekte.</td></tr>
   {% endfor %}
 </table>
+</div>
 <form method="post" action="/setup/subjects/cleanup"
       onsubmit="return confirm('Alle Subjekte löschen, denen kein LoRA zugeordnet ist?')">
   <div class="actions"><button class="button" type="submit">Unbenutzte Subjekte entfernen</button></div>

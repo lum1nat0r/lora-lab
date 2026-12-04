@@ -16,7 +16,7 @@
 </nav>
 
 <h2 id="generate">Bilder generieren</h2>
-<form method="get" action="/run" class="actions">
+<form method="get" action="/run" class="field-action render-plan">
   <label for="render-run">Renderplan</label>
   <select id="render-run" name="render_run">
     <option value="">Aktuelles Grid</option>
@@ -24,7 +24,7 @@
     <option value="{{ run.name }}" {% if render_run == run.name %}selected{% endif %}>{{ run.name }} · {{ run.profile }}</option>
     {% endfor %}
   </select>
-  <button type="submit" class="btn-sm">Plan anzeigen</button>
+  <button type="submit">Plan anzeigen</button>
 </form>
 {% if plan.error %}<div class="flash err">{{ plan.error }}</div>{% endif %}
 {% if plan.warning %}<div class="flash">{{ plan.warning }}</div>{% endif %}
@@ -46,9 +46,8 @@
 {% if not plan.error and not plan.loras %}<div class="flash err">Keine LoRAs im Renderplan — <a href="/loras">LoRAs auswählen</a>.</div>{% endif %}
 {% if not plan.error and not plan.scenarios %}<div class="flash err">Keine Szenarien im Renderplan — <a href="/setup/grid">Szenarien auswählen</a>.</div>{% endif %}
 
+{% if plan.total %}
 <h3>Rendern starten</h3>
-<div class="actions">
-  {% if plan.total %}
   <form id="render-actions" method="post" action="/run/generate" class="actions">
     <input type="hidden" name="render_run" value="{{ render_run or '' }}">
     {% if not render_run %}
@@ -64,9 +63,6 @@
       {{ 'Grid fortsetzen' if render_run else 'Grid starten' }} · {{ new_renders(plan.remaining, plan.total) }}
     </button>
   </form>
-  {% endif %}
-</div>
-{% if plan.total %}
 <p class="hint">Die Vorschau rechnet mit einem Bild pro offenem Renderjob. Bereits gerenderte Jobs werden wiederverwendet.
   Der Smoke-Test prüft {{ plan.smoke_total }} Einstellungen mit demselben Szenario und Seed und der Stärke am nächsten zu 1.</p>
 {% if render_runs and not render_run %}<p class="hint">Einen bestehenden Run setzt du fort, indem du ihn oben als Renderplan auswählst.</p>{% endif %}
@@ -82,6 +78,7 @@
 {% endif %}
 
 {% if queue %}
+<div class="table-scroll" role="region" aria-label="Warteschlange" tabindex="0">
 <table>
   <thead><tr><th>Nr.</th><th>Renderplan</th><th>Scoring</th><th>Status</th><th>Aktion</th></tr></thead>
   <tbody>
@@ -109,6 +106,7 @@
   {% endfor %}
   </tbody>
 </table>
+</div>
 {% endif %}
 {% if queue_open %}
 <form method="post" class="actions" action="/run/queue/start{% if render_run %}?render_run={{ render_run|urlencode }}{% endif %}">
@@ -147,6 +145,7 @@
 </div>
 
 <h2 id="scoring">Bilder bewerten</h2>
+<p class="hint">lora-lab speichert die Bewertung pro Bild. Im <a href="/report">Report</a> siehst du die Einzelwerte beim Klick auf ein Bild und die zusammengefassten Werte im Ranking.</p>
 {% if completed %}
 <p class="hint">Bewertet werden nur Bilder aus abgeschlossenen Jobs. „Fehlende Scores“ ergänzt auch unvollständige oder veraltete Bewertungen. Bei einer Neubewertung werden auch passende vorhandene Scores neu berechnet. Bilder werden nicht neu gerendert.</p>
 <div class="score-runs">
@@ -172,7 +171,7 @@
 <details class="help-box">
   <summary>Bewertung eingeschränkt – fehlende Voraussetzungen anzeigen</summary>
   {% if not vlm %}<p>Prompt-Treue wird erst mit einem <a href="/setup#vlm-settings">konfigurierten VLM-Judge</a> bewertet.</p>{% endif %}
-  {% if not identity %}<p>Identitätsbewertung ist ohne ONNX-Modelle nicht verfügbar. Gesichtszahl und Bildqualität werden trotzdem geprüft.</p>{% endif %}
+  {% if not identity %}<p>Gesichtstreue und Gesichtszahl brauchen die lokalen Gesichtsmodelle. Die technische Bildqualität wird auch ohne sie bewertet.</p>{% endif %}
   {% if refs_ok < 1 %}<p>Für die Identitätsbewertung braucht ein Subjekt <a href="/setup">Referenzbilder</a>.</p>{% endif %}
 </details>
 {% endif %}

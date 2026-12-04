@@ -67,6 +67,7 @@ def test_dashboard_and_report_render(root: Path, tmp_path: Path) -> None:
     assert "Gesichtstreue: <strong>0/4</strong>" in report.text
     assert "Prompt-Treue: <strong>0/4</strong>" in report.text
     assert "Bildqualität: <strong>4/4</strong>" in report.text
+    assert "Der Report rechnet mit gespeicherten Scores und bewertet keine Bilder selbst." in report.text
     assert report.text.index('id="manage-runs"') < report.text.index('action="/report/delete-run"')
     assert 'name="all_runs" value="1"' in report.text
 
