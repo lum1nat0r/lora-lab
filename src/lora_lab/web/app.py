@@ -80,27 +80,39 @@ def create_app(
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request) -> HTMLResponse:
         project = state.project
-        db = store()
-        try:
+        snapshot = state.runner.snapshot()
+        scenarios = len(project.scenario_list())
+        with store() as db:
             counts = db.counts()
-            runs = [dict(r) for r in db.runs()]
-            recent = [dict(r) for r in db.recent_images(24)]
+            recent = list(db.recent_images(24))
             images = db.image_count()
-        finally:
-            db.close()
+            if snapshot["running"]:
+                next_step = ("/run#run-live", "Fortschritt ansehen", "Ein Auftrag läuft bereits.")
+            elif db.has_unscored_completed_images():
+                next_step = ("/run#scoring", "Bilder bewerten", "Es gibt fertige Bilder ohne Bewertung.")
+            elif images:
+                next_step = ("/report", "Report öffnen", "Sieh dir die Auswertung und den Bildvergleich an.")
+            elif not project.subjects:
+                next_step = ("/setup/subjects/new", "Subjekt anlegen", "Ein Subjekt verbindet LoRAs mit ihrem Triggerwort und optionalen Referenzbildern.")
+            elif not project.grid.loras:
+                next_step = ("/loras", "LoRAs auswählen", "Wähle die Checkpoints, die du vergleichen möchtest.")
+            elif not scenarios:
+                next_step = ("/setup/grid" if project.scenarios else "/setup/scenarios/new",
+                             "Szenarien auswählen" if project.scenarios else "Szenario anlegen",
+                             "Der Renderplan braucht mindestens ein Szenario.")
+            else:
+                next_step = ("/run#generate", "Bilder generieren", "Starte mit einem kurzen Testlauf oder rendere das ganze Grid.")
         return TEMPLATES.TemplateResponse(
             request,
             "index.html",
             {
                 "project": project,
                 "counts": counts,
-                "runs": runs,
                 "recent": recent,
                 "images": images,
-                "grid": project.grid,
                 "loras": len(project.grid.loras),
-                "scenarios": len(project.scenario_list()),
-                "snapshot": state.runner.snapshot(),
+                "scenarios": scenarios,
+                "next_step": next_step,
             },
         )
 

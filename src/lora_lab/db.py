@@ -667,6 +667,18 @@ class Store:
         row = self.conn.execute("SELECT COUNT(*) AS n FROM images").fetchone()
         return int(row["n"]) if row else 0
 
+    def has_unscored_completed_images(self) -> bool:
+        return bool(self.conn.execute(f"""
+            SELECT EXISTS (
+                SELECT 1 FROM jobs j JOIN images i ON i.job_id = j.id
+                WHERE j.status = 'done' AND NOT EXISTS (
+                    SELECT 1 FROM scores s WHERE s.image_id = i.id
+                    AND s.axis IN ('identity', 'adherence', 'quality')
+                    AND s.value IS NOT NULL AND {LATEST_SCORE}
+                )
+            )
+        """).fetchone()[0])
+
     def score_count(self) -> int:
         row = self.conn.execute("SELECT COUNT(*) AS n FROM scores").fetchone()
         return int(row["n"]) if row else 0

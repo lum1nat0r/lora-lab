@@ -1,6 +1,15 @@
 {% extends "base.html" %}
 {% block title %}Dashboard{% endblock %}
 {% block content %}
+{% set href, label, description = next_step %}
+<section class="card dashboard-next" aria-labelledby="dashboard-next-title">
+  <div>
+    <h2 class="k" id="dashboard-next-title">Empfohlener nächster Schritt</h2>
+    <p>{{ description }}</p>
+  </div>
+  <a class="button primary" href="{{ href }}">{{ label }} →</a>
+</section>
+
 <div class="cards">
   <div class="card"><div class="k">Jobs</div><div class="v">{{ counts.get('total', 0) }}</div></div>
   <div class="card"><div class="k">Fertig</div><div class="v ok">{{ counts.get('done', 0) }}</div></div>
@@ -20,7 +29,7 @@
   <tr><td>3 · LoRAs auswählen</td><td><a href="/loras">LoRAs</a></td>
       <td>{{ loras }} gewählt</td></tr>
   <tr><td>4 · Generieren &amp; Scoren</td><td><a href="/run">Run</a></td>
-      <td>{% if snapshot.running %}<span class="ok">{{ snapshot.kind }} läuft</span>{% else %}idle{% endif %}</td></tr>
+      <td>{{ counts.get('done', 0) }} Jobs fertig</td></tr>
   <tr><td>5 · Auswerten</td><td><a href="/report">Report</a></td><td>–</td></tr>
 </table>
 

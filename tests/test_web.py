@@ -55,6 +55,7 @@ def test_dashboard_and_report_render(root: Path, tmp_path: Path) -> None:
     index = client.get("/")
     assert index.status_code == 200
     assert "Dashboard" in index.text
+    assert 'href="/report">Report öffnen' in index.text
 
     report = client.get("/report")
     assert report.status_code == 200
@@ -96,6 +97,28 @@ def test_dashboard_and_report_render(root: Path, tmp_path: Path) -> None:
     assert api_empty["samples"] == 0
     assert api_empty["results"] == []
     assert list((project.data_dir / "images").rglob("*.png")) == []
+
+
+@pytest.mark.parametrize("stage, target", [
+    ("unscored", "/run#scoring"), ("running", "/run#run-live"), ("ready", "/run#generate"),
+    ("no_loras", "/loras"), ("no_subjects", "/setup/subjects/new"),
+    ("no_scenarios", "/setup/scenarios/new"),
+])
+def test_dashboard_recommends_next_step(root, tmp_path, monkeypatch, stage, target):
+    project = _seed(root, tmp_path, scored=False)
+    if stage not in ("unscored", "running"):
+        project.db_path = tmp_path / "empty.sqlite"
+    if stage == "no_loras":
+        project.grid.loras = []
+    elif stage == "no_subjects":
+        project.subjects = {}
+    elif stage == "no_scenarios":
+        project.scenarios = {}
+    app = create_app(project)
+    if stage == "running":
+        monkeypatch.setattr(app.state.lora.runner, "snapshot", lambda: {"running": True})
+    page = TestClient(app).get("/").text
+    assert f'class="button primary" href="{target}"' in page
 
 
 def test_report_deletion_requires_exact_scope(root: Path, tmp_path: Path) -> None:
