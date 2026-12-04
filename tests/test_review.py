@@ -279,6 +279,26 @@ def test_label_and_duel_pages(root: Path, tmp_path: Path) -> None:
     assert "lora_a@ep20@s1" in standings_page.text
 
 
+def test_duel_disagreements_require_matching_judge(root, tmp_path):
+    project, image_ids = _seed(root, tmp_path)
+    left, right = image_ids[0], image_ids[2]
+    with Store(project.db_path) as store:
+        store.add_comparison(left, right, "left")
+        store.add_comparison(left, right, "right")
+        for image, value in [(left, 0.3), (right, 0.9)]:
+            meta = {"judge": "vlm", "missing": [], "provenance": {"model": "test"}}
+            store.add_score(image, "adherence", "audit", "adherence", value, meta)
+            store.add_score(image, "defects", "audit", "defects", 0, meta)
+    client = TestClient(create_app(project))
+    page = client.get("/duel/disagreements").text
+    assert page.count("<h3>Deine Wahl</h3>") == 1
+    assert "30.0%" in page and "90.0%" in page
+    with Store(project.db_path) as store:
+        store.add_score(right, "adherence", "audit", "adherence", 0.9,
+                        {"judge": "vlm", "missing": [], "provenance": {"model": "different"}})
+    assert "Keine Abweichungen" in client.get("/duel/disagreements").text
+
+
 def test_report_gates_rejected_judge_and_compares_paired(root: Path, tmp_path: Path) -> None:
     project, image_ids = _seed(root, tmp_path)
     client = TestClient(create_app(project))

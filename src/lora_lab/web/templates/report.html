@@ -26,6 +26,7 @@
 <nav class="section-links" aria-label="Auf dieser Seite">
   {% if payload.compare %}<a class="button primary" href="#compare-section">Bilder direkt vergleichen</a>{% endif %}
   {% if payload.results %}<a class="button" href="#ranking">Ranking</a><a class="button" href="#paired-section">A/B-Vergleich</a>{% endif %}
+  {% if payload.compare %}<a class="button" href="/duel/disagreements{% if selected %}?run={{ selected|urlencode }}{% endif %}">Blindwahl mit Prompt-Judge vergleichen</a>{% endif %}
   {% if runs %}<a class="button" href="#manage-runs">Runs verwalten</a>{% endif %}
 </nav>
 {% endif %}

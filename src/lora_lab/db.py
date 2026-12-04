@@ -628,7 +628,7 @@ class Store:
         params: tuple[Any, ...] = (run_id, run_id) if run_id is not None else ()
         return list(
             self.conn.execute(
-                "SELECT c.winner,"
+                "SELECT c.winner, c.left_id, c.right_id,"
                 " lj.lora_id AS left_lora, lj.epoch AS left_epoch, lj.strength AS left_strength,"
                 " rj.lora_id AS right_lora, rj.epoch AS right_epoch,"
                 " rj.strength AS right_strength, lj.subject, lj.profile, lj.condition"

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Blindwahl und Prompt-Judge{% endblock %}
+{% block content %}
+<h1>Wo widersprechen sich Blindwahl und Prompt-Judge?</h1>
+<p class="muted">Hier siehst du Paare, bei denen du das Bild mit niedrigerer Prompt-Treue gewählt hast. Wir zeigen nur vergleichbare, vollständige Prompt-Bewertungen. Andere Einzelwerte dienen zur Einordnung.</p>
+<p><a href="/report{% if selected %}?run={{ selected|urlencode }}{% endif %}">Zur Auswertung</a>{% if selected %} · <a href="/duel/disagreements">Alle Runs zeigen</a>{% endif %}</p>
+{% for picked, other in conflicts %}
+<section class="card">
+  <h2>{{ picked.scenario }} · Seed {{ picked.seed }}</h2>
+  <div class="duel">
+    {% for img, title in [(picked, 'Deine Wahl'), (other, 'Höhere Prompt-Treue')] %}
+    <div>
+      <h3>{{ title }}</h3>
+      <a class="review-image" href="/images/{{ img.path }}" target="_blank"><img src="/images/{{ img.path }}" alt="{{ title }}: {{ img.lora_id }}" loading="lazy"></a>
+      <p>{{ img.lora_id }} · Epoche {{ img.epoch }} · Stärke {{ img.strength }}</p>
+      <ul>
+      {% for label, score in [('Prompt-Treue', img.adherence), ('Gesichtstreue', img.identity), ('Bildqualität', img.quality)] %}
+        <li>{{ label }}: <strong>{{ '%.1f%%'|format(score * 100) if score is not none else 'nicht gemessen' }}</strong></li>
+      {% endfor %}
+      </ul>
+      {% if img.adherence_failed %}<p>Fehlende Prompt-Merkmale: {{ img.adherence_failed|join(', ') }}</p>{% endif %}
+      {% if img.defects %}<p>Erkannte Defekte: {{ img.defects|join(', ') }}</p>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% else %}
+<p class="empty">Keine Abweichungen mit vergleichbaren Bewertungen gefunden. Stimme im <a href="/duel{% if selected %}?run={{ selected|urlencode }}{% endif %}">Blind-A/B</a> ab oder ergänze fehlende Bewertungen.</p>
+{% endfor %}
+{% endblock %}

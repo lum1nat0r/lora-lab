@@ -183,6 +183,36 @@ def duel_page(request: Request, run: str | None = None) -> HTMLResponse:
     )
 
 
+@router.get("/duel/disagreements", response_class=HTMLResponse)
+def duel_disagreements(request: Request, run: str | None = None) -> HTMLResponse:
+    project = _state(request).project
+    with Store(project.db_path) as store:
+        run_id = _run_id(store, run)
+        votes = [vote for vote in store.comparisons(run_id) if vote["winner"] in ("left", "right")]
+        ids = {vote[side] for vote in votes for side in ("left_id", "right_id")}
+        samples = gate_by_calibration(samples_from_store(store, run_id), calibration(store)) if ids else []
+        images = {sample.image_id: sample for sample in samples if sample.image_id in ids}
+    conflicts = []
+    seen = set()
+    for vote in reversed(votes):
+        left, right = images.get(vote["left_id"]), images.get(vote["right_id"])
+        if left is None or right is None or left.render_context != right.render_context:
+            continue
+        picked, other = (left, right) if vote["winner"] == "left" else (right, left)
+        signature = picked.score_provenance.get("adherence")
+        key = (picked.image_id, other.image_id)
+        if (key in seen or not signature or signature != other.score_provenance.get("adherence")
+                or picked.vlm_status != "complete" or other.vlm_status != "complete"
+                or picked.adherence is None or other.adherence is None
+                or round(picked.adherence * 100, 1) >= round(other.adherence * 100, 1)):
+            continue
+        seen.add(key)
+        conflicts.append((picked, other))
+    return templates.TemplateResponse(request, "disagreements.html", {
+        "project": project, "conflicts": conflicts, "selected": run,
+    })
+
+
 @router.post("/duel")
 async def duel_vote(request: Request) -> RedirectResponse:
     state = _state(request)
