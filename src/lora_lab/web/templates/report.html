@@ -10,6 +10,7 @@
   {% if runs %}
   <div class="run-filter">
     <form method="get" action="/report" class="run-filter">
+      {% if by_epoch %}<input type="hidden" name="group" value="epoch">{% endif %}
       <label for="run-select" style="margin:0">Run:</label>
       <select id="run-select" name="run" class="select-sm" onchange="this.form.submit()">
         <option value="" {% if not selected %}selected{% endif %}>Alle Runs</option>
@@ -113,7 +114,7 @@
       </div>
     </div>
     {% if best.images %}
-    <div class="winner-shots">
+    <div class="winner-shots" data-image-gallery>
       {% for img in best.images[:4] %}
       <button type="button" class="shot shot-clickable" aria-haspopup="dialog"
            onclick="openImageModal(this)"
@@ -221,7 +222,7 @@
     </tr>
     <tr id="gal-{{ loop.index }}" class="gallery-row" hidden>
       <td colspan="11">
-        <div class="grid">
+        <div class="grid" data-image-gallery>
           {% for img in r.images %}
           <button type="button" class="shot shot-clickable {{ 'shot-fail' if img.failed else ('shot-pass' if img.passed else '') }}" aria-haspopup="dialog"
                onclick="openImageModal(this)"
@@ -334,6 +335,7 @@
   <p class="hint">Vergleicht zwei Einstellungen nur dort, wo beide dasselbe Szenario mit demselben Seed gerendert haben.</p>
   <form method="get" action="/report#paired-section" class="compare-toolbar paired-form">
     <input type="hidden" name="run" value="{{ selected or '' }}">
+    {% if by_epoch %}<input type="hidden" name="group" value="epoch">{% endif %}
     <datalist id="op-list">{% for result in payload.results %}<option value="{{ result.op }}">{% endfor %}</datalist>
     <div class="field-action">
       <label for="pair-a">Einstellung A</label>
@@ -383,40 +385,44 @@
 
 {% if payload.compare %}
 <h2 id="compare-section" tabindex="-1">Bilder direkt vergleichen</h2>
-<p class="hint">Bilder innerhalb einer Gruppe teilen sich Szenario und Seed.</p>
+<p class="hint">{% if by_epoch %}Vergleiche Szenarien derselben Epoche bei gleichem Seed.{% else %}Vergleiche Epochen desselben Szenarios bei gleichem Seed.{% endif %}</p>
 
-<div class="compare-toolbar">
+<form method="get" action="/report#compare-section" class="compare-toolbar">
+  {% if selected %}<input type="hidden" name="run" value="{{ selected }}">{% endif %}
+  {% for name, value in pair_query.items() if value %}
+  <input type="hidden" name="{{ name }}" value="{{ value }}">
+  {% endfor %}
   <div class="group-meta">
     <label for="cmp-scenario" style="margin:0">Szenario:</label>
-    <select id="cmp-scenario" class="select-sm" onchange="filterCompare()">
+    <select id="cmp-scenario" name="scenario" class="select-sm" onchange="filterCompare()">
       <option value="">Alle Szenarien ({{ payload.scenario_names|length }})</option>
       {% for s in payload.scenario_names %}
-      <option value="{{ s }}">{{ s }}</option>
+      <option value="{{ s }}" {% if request.query_params.get('scenario') == s %}selected{% endif %}>{{ s }}</option>
       {% endfor %}
     </select>
 
     <label for="cmp-seed" style="margin:0 0 0 10px">Seed:</label>
-    <select id="cmp-seed" class="select-sm" onchange="filterCompare()">
+    <select id="cmp-seed" name="seed" class="select-sm" onchange="filterCompare()">
       <option value="">Alle Seeds ({{ payload.seeds|length }})</option>
       {% for seed in payload.seeds %}
-      <option value="{{ seed }}">Seed {{ seed }}</option>
+      <option value="{{ seed }}" {% if request.query_params.get('seed') == seed|string %}selected{% endif %}>Seed {{ seed }}</option>
       {% endfor %}
     </select>
   </div>
-</div>
+  <button type="submit" class="btn-sm" name="group" value="{{ 'scenario' if by_epoch else 'epoch' }}">{{ 'Nach Szenario gruppieren' if by_epoch else 'Nach Epoche gruppieren' }}</button>
+</form>
 <p id="compare-empty" class="empty" role="status" hidden>Keine Bilder für diese Kombination. Wähle ein anderes Szenario oder einen anderen Seed.</p>
 
-{% for row in payload.compare %}
-<div class="compare-block" data-scenario="{{ row.scenario }}" data-seed="{{ row.seed }}">
+<div data-image-gallery>
+{% for row in compare_groups %}
+<div class="compare-block" data-seed="{{ row.seed }}">
   <div class="compare-head">
-    <strong>Szenario: {{ row.scenario }}</strong>
+    <strong>{{ row.title }}</strong>
     <span class="pill">{{ row.cohort|join(' · ') }}</span>
     <span class="pill">Seed {{ row.seed }}</span>
   </div>
   <div class="compare-grid">
-    {% for op in payload.operating_points %}
-      {% set img = row.by_op.get(op) %}
-      {% if img %}
+    {% for img in row.images %}
       <button type="button" class="shot shot-clickable {{ 'shot-fail' if img.failed else ('shot-pass' if img.passed else '') }}" aria-haspopup="dialog"
            onclick="openImageModal(this)"
            data-path="/images/{{ img.path }}"
@@ -433,8 +439,9 @@
            data-defects="{{ img.defects|join(', ') }}"
            data-quality="{{ '%.0f%%'|format(img.quality * 100) if img.quality is not none else 'nicht gemessen' }}"
            data-status="{{ 'Ausfall' if img.failed else ('OK' if img.passed else ('Grenzwertig' if img.utility is not none else 'Ranking ausstehend')) }}">
-        <img src="/images/{{ img.path }}" alt="{{ op }}" loading="lazy">
+        <img src="/images/{{ img.path }}" alt="{{ img.scenario if by_epoch else img.op }}" loading="lazy">
         <span class="meta">
+          {% if by_epoch %}<strong>{{ img.scenario }}</strong><br>{% endif %}
           <strong>{{ img.lora_id }}</strong> · ep{{ img.epoch }} · s{{ '%g'|format(img.strength) }}<br>
           {% if img.utility is not none %}
             Score: <strong>{{ '%.0f%%'|format(img.utility * 100) }}</strong>
@@ -444,11 +451,11 @@
           {% endif %}
         </span>
       </button>
-      {% endif %}
     {% endfor %}
   </div>
 </div>
 {% endfor %}
+</div>
 {% endif %}
 
 {% if runs %}
@@ -469,6 +476,11 @@
     <div class="head">
       <strong id="im-title">Bilddetails</strong>
       <button type="button" class="btn-sm" onclick="this.closest('dialog').close()" autofocus>Schließen</button>
+      <div class="img-modal-nav" role="group" aria-label="Bildnavigation">
+        <button id="im-prev" type="button" class="btn-sm" aria-keyshortcuts="ArrowLeft" onclick="stepImage(-1)">← Zurück</button>
+        <span id="im-position" class="muted" role="status"></span>
+        <button id="im-next" type="button" class="btn-sm" aria-keyshortcuts="ArrowRight" onclick="stepImage(1)">Weiter →</button>
+      </div>
     </div>
     <div class="body img-modal-body">
       <div class="img-modal-preview">

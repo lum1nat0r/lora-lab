@@ -1,3 +1,5 @@
+import re
+from itertools import product
 from pathlib import Path
 from threading import Event
 
@@ -15,7 +17,7 @@ from lora_lab.scorers.run import score_run
 from lora_lab.web.app import create_app
 
 
-def _seed(root: Path, tmp: Path, *, scored: bool = True):
+def _seed(root: Path, tmp: Path, *, scored: bool = True, epochs: tuple[int, ...] = (20,)):
     project = load_project(root, use_local=False).model_copy(deep=True)
     project.data_dir = tmp / "data"
     project.db_path = tmp / "db.sqlite"
@@ -23,18 +25,18 @@ def _seed(root: Path, tmp: Path, *, scored: bool = True):
 
     store = Store(project.db_path)
     run_id = store.upsert_run("smoke", "hash", "fast", {})
-    for lora in ("lora_a", "lora_b"):
+    for lora, epoch in product(("lora_a", "lora_b"), epochs):
         for scenario in ("still_life", "landscape"):
             job = Job(
                 subject="subject_a",
                 lora_id=lora,
-                epoch=20,
+                epoch=epoch,
                 strength=1.0,
                 scenario=scenario,
                 seed=1,
                 lora_file=f"{lora}.safetensors",
             )
-            job_id = store.add_job(run_id, f"{lora}-{scenario}", job, {})
+            job_id = store.add_job(run_id, f"{lora}-{epoch}-{scenario}", job, {})
             relative = f"images/{job.prefix()}/frame.png"
             target = project.data_dir / relative
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -45,6 +47,32 @@ def _seed(root: Path, tmp: Path, *, scored: bool = True):
         score_run(project, store, [HealthScorer()], run_id=run_id)
     store.close()
     return project
+
+
+def test_report_compare_groups_sort_by_numeric_epoch(root: Path, tmp_path: Path) -> None:
+    project = _seed(root, tmp_path, scored=False, epochs=(20, 10, 5, 15))
+    client = TestClient(create_app(project))
+
+    page = client.get("/report", params={"run": "smoke"}).text
+    groups = page.split('class="compare-block"')[1:]
+    assert 'name="group" value="epoch"' in page
+    assert len(groups) == 2
+    for scenario, group in zip(("landscape", "still_life"), groups, strict=True):
+        assert f"<strong>Szenario: {scenario}</strong>" in group
+        assert re.findall(r'data-epoch="(\d+)"', group) == ["5", "5", "10", "10", "15", "15", "20", "20"]
+
+    page = client.get("/report", params={
+        "run": "smoke", "group": "epoch", "scenario": "still_life", "seed": "1",
+    }).text
+    groups = page.split('class="compare-block"')[1:]
+    assert 'name="group" value="scenario"' in page
+    assert '<option value="still_life" selected>' in page
+    assert '<option value="1" selected>Seed 1</option>' in page
+    assert len(groups) == 4
+    for epoch, group in zip((5, 10, 15, 20), groups, strict=True):
+        assert f"<strong>Epoche {epoch}</strong>" in group
+        assert re.findall(r'data-epoch="(\d+)"', group) == [str(epoch)] * 4
+        assert re.findall(r'data-scenario="([^"]+)"', group) == ["landscape"] * 2 + ["still_life"] * 2
 
 
 def test_dashboard_and_report_render(root: Path, tmp_path: Path) -> None:

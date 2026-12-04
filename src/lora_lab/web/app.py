@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections import defaultdict
 from math import isfinite
 from pathlib import Path
 from urllib.parse import urlencode
@@ -23,6 +24,24 @@ from .state import AppState, vlm_configured
 
 HERE = Path(__file__).parent
 TEMPLATES = Jinja2Templates(directory=str(HERE / "templates"))
+
+
+def _compare_groups(rows: list[dict], by_epoch: bool) -> list[dict]:
+    if by_epoch:
+        groups = defaultdict(list)
+        for row in rows:
+            for img in row["by_op"].values():
+                groups[img["epoch"], row["cohort"], row["seed"]].append(img)
+        return [
+            dict(title=f"Epoche {epoch}", cohort=cohort, seed=seed,
+                 images=sorted(images, key=lambda img: (img["scenario"], img["lora_id"], img["strength"])))
+            for (epoch, cohort, seed), images in sorted(groups.items())
+        ]
+    return [
+        dict(title=f"Szenario: {row['scenario']}", cohort=row["cohort"], seed=row["seed"],
+             images=sorted(row["by_op"].values(), key=lambda img: (img["epoch"], img["lora_id"], img["strength"])))
+        for row in rows
+    ]
 
 
 def create_app(
@@ -125,6 +144,7 @@ def create_app(
         b: str | None = None,
         a_run: str | None = None,
         b_run: str | None = None,
+        group: str = "scenario",
     ) -> HTMLResponse:
         payload = report_payload(_run_id_from_name(state, run))
         db = store()
@@ -139,6 +159,8 @@ def create_app(
             {
                 "project": state.project,
                 "payload": payload,
+                "by_epoch": group == "epoch",
+                "compare_groups": _compare_groups(payload["compare"], group == "epoch"),
                 "runs": runs,
                 "selected": run,
                 "paired": paired,

@@ -273,6 +273,13 @@ document.addEventListener("DOMContentLoaded", () => {
     pollRun();
     setInterval(pollRun, 3000);
   }
+  if (document.getElementById("cmp-scenario")) filterCompare();
+  document.getElementById("img-modal")?.addEventListener("keydown", (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    stepImage(event.key === "ArrowLeft" ? -1 : 1);
+  });
 });
 
 // -- report gallery, compare & lightbox -----------------------------------
@@ -288,9 +295,12 @@ function filterCompare() {
   const seed = document.getElementById("cmp-seed")?.value || "";
   let matches = 0;
   document.querySelectorAll(".compare-block").forEach((block) => {
-    const okScen = !scen || block.dataset.scenario === scen;
-    const okSeed = !seed || block.dataset.seed === seed;
-    block.hidden = !(okScen && okSeed);
+    let hasScenario = false;
+    block.querySelectorAll(".shot-clickable").forEach((shot) => {
+      shot.hidden = !!scen && shot.dataset.scenario !== scen;
+      if (!shot.hidden) hasScenario = true;
+    });
+    block.hidden = !hasScenario || (!!seed && block.dataset.seed !== seed);
     if (!block.hidden) matches++;
   });
   document.getElementById("compare-empty").hidden = matches > 0;
@@ -307,12 +317,33 @@ function jumpToCompare(scenario) {
   section.scrollIntoView();
 }
 
+let imageSlides = [];
+let imageIndex = 0;
+
 function openImageModal(el) {
-  const d = el.dataset;
-  const modal = document.getElementById("img-modal");
-  if (!modal) return;
+  imageSlides = [...el.closest("[data-image-gallery]").querySelectorAll(".shot-clickable")]
+    .filter((shot) => !shot.closest("[hidden]"));
+  imageIndex = imageSlides.indexOf(el);
+  renderImageSlide();
+  document.getElementById("img-modal").showModal();
+}
+
+function stepImage(direction) {
+  const next = imageIndex + direction;
+  if (next < 0 || next >= imageSlides.length) return;
+  imageIndex = next;
+  renderImageSlide();
+}
+
+function renderImageSlide() {
+  const d = imageSlides[imageIndex].dataset;
+  document.getElementById("im-prev").setAttribute("aria-disabled", String(imageIndex === 0));
+  document.getElementById("im-next").setAttribute("aria-disabled", String(imageIndex === imageSlides.length - 1));
+  document.getElementById("im-position").textContent = `${imageIndex + 1} / ${imageSlides.length}`;
   document.getElementById("im-title").textContent = `${d.lora} · ep${d.epoch} · s${d.strength}`;
-  document.getElementById("im-img").src = d.path;
+  const image = document.getElementById("im-img");
+  image.src = d.path;
+  image.alt = `${d.scenario} · ${d.lora} · Epoche ${d.epoch}`;
   document.getElementById("im-link").href = d.path;
   document.getElementById("im-open-btn").href = d.path;
   document.getElementById("im-lora").textContent = d.lora || "–";
@@ -341,5 +372,4 @@ function openImageModal(el) {
     defVal.textContent = d.defects || "";
     defRow.hidden = !d.defects;
   }
-  modal.showModal();
 }
