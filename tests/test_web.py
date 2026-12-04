@@ -54,15 +54,18 @@ def test_dashboard_and_report_render(root: Path, tmp_path: Path) -> None:
     assert client.get("/healthz").json() == {"status": "ok"}
     index = client.get("/")
     assert index.status_code == 200
-    assert "Dashboard" in index.text
-    assert 'href="/report">Report öffnen' in index.text
+    assert '<a href="/" aria-current="page">Übersicht</a>' in index.text
+    assert 'href="/report">Auswertung öffnen' in index.text
 
     report = client.get("/report")
     assert report.status_code == 200
     assert "Ranking noch nicht verfügbar" in report.text
     assert "Szenario-Matrix" not in report.text
     assert "Empfohlene Einstellung" not in report.text
-    assert "Side-by-Side Bildvergleich" in report.text
+    assert '<a class="button primary" href="#compare-section">Bilder direkt vergleichen</a>' in report.text
+    assert 'id="compare-section" tabindex="-1"' in report.text
+    assert 'aria-haspopup="dialog"' in report.text
+    assert '<dialog id="img-modal"' in report.text
     assert "/images/images/" in report.text
     assert "0 von 4 Bildern im Ranking" in report.text
     assert "VLM-Bewertung: 0/4 Bilder vollständig" in report.text
@@ -87,6 +90,8 @@ def test_dashboard_and_report_render(root: Path, tmp_path: Path) -> None:
     assert api["results"][0]["ranking_axes"] == ["adherence", "quality"]
     report = client.get("/report").text
     assert "Szenario-Matrix" in report and "VLM-Bewertung: 4/4 Bilder vollständig" in report
+    assert '<button type="button" class="matrix-cell"' in report
+    assert 'aria-expanded="false" aria-controls="gal-1"' in report
 
     # Delete a single LoRA operating point and verify files + DB records are gone
     res = client.post(

@@ -1,19 +1,23 @@
 {% extends "base.html" %}
-{% block title %}Setup{% endblock %}
+{% block title %}Einrichtung{% endblock %}
 {% block content %}
 
-<div class="cards">
-  <div class="card"><div class="k">Szenarien</div><div class="v">{{ scenarios | length }}</div>
-    <a href="/setup/scenarios/new">Neu anlegen →</a></div>
-  <div class="card"><div class="k">Subjekte</div><div class="v">{{ subjects | length }}</div>
-    <a href="/setup/subjects/new">Neu anlegen →</a></div>
-  <div class="card"><div class="k">LoRAs gewählt</div><div class="v">{{ loras | length }}</div>
-    <a href="/loras">Auswählen →</a></div>
-  <div class="card"><div class="k">Jobs im Grid</div><div class="v">{{ jobs }}</div>
-    <a href="/setup/grid">Grid einstellen →</a></div>
+<h1>Einrichtung</h1>
+<p class="muted">Szenarien legen fest, was du testest. Subjekte verbinden deine LoRAs mit einem Triggerwort und Referenzbildern.</p>
+<nav class="section-links" aria-label="Auf dieser Seite">
+  <a href="#scenarios">Szenarien</a>
+  <a href="#subjects">Subjekte</a>
+  <a href="#vlm-settings">Automatische Bewertung</a>
+</nav>
+<div class="actions">
+  <a class="button" href="/setup/grid">Testkombinationen einstellen ({{ jobs }} Jobs)</a>
+  <a class="button" href="/loras">LoRAs auswählen ({{ loras | length }} gewählt)</a>
 </div>
 
-<h2>Szenarien</h2>
+<div class="section-head">
+  <h2 id="scenarios">Szenarien</h2>
+  <a class="button primary" href="/setup/scenarios/new">Szenario anlegen</a>
+</div>
 <div class="table-scroll" role="region" aria-label="Szenarien" tabindex="0">
 <table class="setup-table">
   <tr><th>ID</th><th>Kategorie</th><th>Attribute</th><th>Prompt</th><th></th></tr>
@@ -37,7 +41,8 @@
 </table>
 </div>
 
-<h2>Szenarien importieren</h2>
+<details class="help-box">
+<summary>Szenarien aus einer Datei importieren</summary>
 <form method="post" action="/setup/scenarios/import" enctype="multipart/form-data">
   <div class="field-action">
     <input type="file" name="file" aria-label="Szenariendatei" accept=".yaml,.yml,.json" required>
@@ -45,8 +50,12 @@
   </div>
   <div class="hint">YAML oder JSON mit <code>scenarios:</code> — bestehende IDs werden überschrieben.</div>
 </form>
+</details>
 
-<h2>Subjekte</h2>
+<div class="section-head">
+  <h2 id="subjects">Subjekte</h2>
+  <a class="button primary" href="/setup/subjects/new">Subjekt anlegen</a>
+</div>
 <div class="table-scroll" role="region" aria-label="Subjekte" tabindex="0">
 <table class="setup-table">
   <tr><th>ID</th><th>Trigger</th><th>Referenzen</th><th>Trainingsordner</th><th></th></tr>
@@ -75,12 +84,7 @@
   <div class="actions"><button class="button" type="submit">Unbenutzte Subjekte entfernen</button></div>
 </form>
 
-<h2>Grid</h2>
-<p class="muted">Strengths, Seeds, Kontroll-Modi und Szenarien stehen unter
-<a href="/setup/grid">Grid-Einstellungen</a>. Die LoRA-Auswahl unter
-<a href="/loras">LoRAs</a>.</p>
-
-<h2 id="vlm-settings">VLM-Judge (Prompt-Bewertung)</h2>
+<h2 id="vlm-settings">Automatische Bewertung (VLM)</h2>
 <p class="muted">OpenAI-kompatibler Endpunkt (Ollama, vLLM, llama.cpp, LM Studio) zur Bewertung der Szenario-Attribute.</p>
 <form method="post" action="/setup/vlm/save">
   <div class="row">

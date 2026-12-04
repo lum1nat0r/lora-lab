@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Grid{% endblock %}
+{% block title %}Testkombinationen{% endblock %}
 {% block content %}
-<h2>Grid-Einstellungen</h2>
-<p class="muted">Was gerendert wird, bevor die LoRA-Auswahl dazukommt.</p>
+<h1>Testkombinationen einstellen</h1>
+<p class="muted">Jede ausgewählte LoRA wird mit denselben Stärken, Seeds und Szenarien getestet.</p>
 
 <form method="post" action="/setup/grid/save">
   <label for="grid-profile">Render-Profil</label>
@@ -14,18 +14,18 @@
 
   <div class="row">
     <div>
-      <label>Strengths</label>
-      <input name="strengths" value="{{ grid.strengths | join(', ') }}">
+      <label for="strengths">LoRA-Stärken</label>
+      <input id="strengths" name="strengths" value="{{ grid.strengths | join(', ') }}">
       <div class="hint">z. B. 0.8, 0.9, 1.0</div>
     </div>
     <div>
-      <label>Seeds</label>
-      <input name="seeds" value="{{ grid.seeds | join(', ') }}">
+      <label for="seeds">Seeds</label>
+      <input id="seeds" name="seeds" value="{{ grid.seeds | join(', ') }}">
       <div class="hint">Dieselben Seeds für alle LoRAs.</div>
     </div>
   </div>
 
-  <h3>Vergleichs- &amp; Kontroll-Modi</h3>
+  <h2>Vergleichs- und Kontrollmodi</h2>
   <div class="row">
     <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
       <input type="checkbox" name="conditions" value="base_only" style="width:auto"
@@ -39,12 +39,13 @@
     </label>
   </div>
 
-  <h3>Szenarien</h3>
+  <h2>Szenarien</h2>
+  <div class="table-scroll" role="region" aria-label="Szenarien im Renderplan" tabindex="0">
   <table>
     <tr><th></th><th>ID</th><th>Kategorie</th><th>Attribute</th></tr>
     {% for scenario in scenarios %}
     <tr>
-      <td><input type="checkbox" name="scenarios" value="{{ scenario.id }}"
+      <td><input type="checkbox" name="scenarios" value="{{ scenario.id }}" aria-label="{{ scenario.id }} auswählen"
                  {% if scenario.id in selected %}checked{% endif %}></td>
       <td><code>{{ scenario.id }}</code></td>
       <td><span class="pill">{{ scenario.category }}</span></td>
@@ -54,23 +55,24 @@
     <tr><td colspan="4" class="muted">Noch keine Szenarien angelegt — <a href="/setup/scenarios/new">jetzt anlegen</a>.</td></tr>
     {% endfor %}
   </table>
+  </div>
 
   <div class="row">
     <div>
-      <label>Negativ-Prompt</label>
-      <input name="negative_prompt" value="{{ grid.negative_prompt }}">
+      <label for="negative-prompt">Negativ-Prompt</label>
+      <input id="negative-prompt" name="negative_prompt" value="{{ grid.negative_prompt }}">
     </div>
     <div>
       <label>Auflösung</label>
       <div class="row dimensions">
-        <input name="width" value="{{ grid.width }}">
-        <input name="height" value="{{ grid.height }}">
+        <input name="width" aria-label="Breite" value="{{ grid.width }}">
+        <input name="height" aria-label="Höhe" value="{{ grid.height }}">
       </div>
     </div>
   </div>
 
   <div class="actions">
-    <button class="primary" type="submit" name="continue" value="1">Speichern &amp; weiter zum Renderplan →</button>
+    <button class="primary" type="submit" name="continue" value="1">Speichern und zum Renderplan</button>
     <button type="submit">Nur speichern</button>
     <a class="button" href="/setup">Zurück</a>
   </div>

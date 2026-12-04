@@ -1,28 +1,27 @@
 {% extends "base.html" %}
 {% block title %}LoRAs{% endblock %}
 {% block content %}
-<h2>LoRAs auswählen</h2>
-<p class="muted">
-  <strong id="selected-count">{{ selected_count }}</strong> gewählt ·
-  {{ items | length }} Dateien in {{ groups | length }} Ordnern ·
-  Grid ergibt aktuell <strong>{{ jobs }}</strong> Bilder
-  (≈ {{ estimate_minutes }} min bei 15 s/Bild).
-</p>
+<h1>LoRAs auswählen</h1>
+<p class="muted">Öffne einen Ordner und markiere die Modelle, die du vergleichen möchtest.
+  Der gespeicherte Plan umfasst aktuell {{ jobs }} Bilder (ca. {{ estimate_minutes }} min bei 15 s/Bild).</p>
 
+<details class="help-box"{% if not items %} open{% endif %}>
+<summary>Modellordner scannen</summary>
 <form method="post" action="/loras/scan">
   <div class="field-action">
-    <label for="scan-path">Modellordner scannen</label>
+    <label for="scan-path">Pfad zum Modellordner</label>
     <input id="scan-path" name="path" value="{{ scan_path }}">
     <button type="submit">Scannen</button>
   </div>
   <div class="hint">Es werden nur LoRAs übernommen, deren Trigger oder Pfad zu einem Subjekt passt (Pfade relativ zu {{ scan_path }}).</div>
 </form>
+</details>
 
 {% if items %}
 <form method="post" action="/loras/save">
   <div class="lora-toolbar">
     <div class="row">
-      <input id="lora-search" type="search" placeholder="Ordner oder Datei filtern (z. B. moss, less-face)…" oninput="filterLoras()">
+      <input id="lora-search" type="search" aria-label="LoRAs suchen" placeholder="Ordner oder Datei suchen" oninput="filterLoras()">
       <div class="actions" style="margin-top:0">
         <label class="inline-check">
           <input id="lora-only-selected" type="checkbox" onchange="filterLoras()">
@@ -43,12 +42,22 @@
     </div>
     {% endif %}
 
-    <div class="actions" style="margin-top:10px">
-      <span class="muted" style="font-size:12px">Global:</span>
-      <button type="button" class="btn-sm" onclick="selectFinalPerGroup()">Finale / Letzte je Ordner</button>
-      <button type="button" class="btn-sm" onclick="selectLatestPerSubject()">Neueste Epoche je Subjekt</button>
-      <button type="button" class="btn-sm" onclick="toggleAll(true)">Alle</button>
-      <button type="button" class="btn-sm" onclick="toggleAll(false)">Keine</button>
+    <details class="help-box">
+      <summary>Mehrere LoRAs auf einmal auswählen</summary>
+      <div class="actions">
+        <button type="button" class="btn-sm" onclick="selectFinalPerGroup()">Finale / Letzte je Ordner</button>
+        <button type="button" class="btn-sm" onclick="selectLatestPerSubject()">Neueste Epoche je Subjekt</button>
+        <button type="button" class="btn-sm" onclick="toggleAll(true)">Angezeigte Ordner auswählen</button>
+        <button type="button" class="btn-sm" onclick="toggleAll(false)">Angezeigte Ordner abwählen</button>
+      </div>
+    </details>
+  </div>
+
+  <div class="selection-bar">
+    <span role="status"><strong id="selected-count">{{ selected_count }}</strong> ausgewählt</span>
+    <div class="score-actions">
+      <button class="primary" type="submit" name="continue" value="1">Speichern und zum Renderplan</button>
+      <button type="submit">Nur speichern</button>
     </div>
   </div>
 
@@ -62,7 +71,8 @@
         <span class="pill {% if group.selected_count %}ok{% endif %}" data-group-count>{{ group.selected_count }} gewählt</span>
         {% if group.rank %}<span class="pill">rank {{ group.rank }}</span>{% endif %}
       </div>
-      <div class="group-actions" onclick="event.stopPropagation()">
+    </summary>
+    <div class="group-actions group-tools">
         <button type="button" class="btn-sm" onclick="selectGroupFinal(this)" title="Nur Finale / letzte Epoche in diesem Ordner">Finale / Letzte</button>
         <button type="button" class="btn-sm" onclick="selectGroupStep(this, 2)" title="Jede 2. Epoche in diesem Ordner">Jede 2.</button>
         <button type="button" class="btn-sm" onclick="selectGroupStep(this, 5)" title="Jede 5. Epoche in diesem Ordner">Jede 5.</button>
@@ -73,8 +83,7 @@
           <option value="{{ subject }}" {% if group.subject == subject %}selected{% endif %}>{{ subject }}</option>
           {% endfor %}
         </select>
-      </div>
-    </summary>
+    </div>
 
     <div class="table-scroll" role="region" aria-label="LoRAs in {{ group.folder }}" tabindex="0">
     <table>
@@ -82,16 +91,16 @@
       {% for item in group.entries %}
       {% set index = item.index %}
       <tr data-subject="{{ item.subject }}" data-epoch="{{ item.epoch or 0 }}" data-search="{{ (item.id ~ ' ' ~ item.file) | lower }}">
-        <td><input type="checkbox" data-pick name="pick_{{ index }}" onchange="updateLoraCounts()"
+        <td><input type="checkbox" data-pick name="pick_{{ index }}" aria-label="{{ item.id }} auswählen" onchange="updateLoraCounts()"
                    {% if item.selected %}checked{% endif %}></td>
         <td><code>{{ item.id }}</code></td>
         <td class="muted" title="{{ item.file }}">
           {{ item.filename }}
           {% if not item.epoch %}<span class="pill">final</span>{% endif %}
         </td>
-        <td><input name="epoch_{{ index }}" value="{{ item.epoch or 0 }}" style="width:85px"></td>
+        <td><input name="epoch_{{ index }}" aria-label="Epoche für {{ item.id }}" value="{{ item.epoch or 0 }}" style="width:85px"></td>
         <td>
-          <select name="subject_{{ index }}" data-subject-select onchange="this.closest('tr').dataset.subject = this.value">
+          <select name="subject_{{ index }}" aria-label="Subjekt für {{ item.id }}" data-subject-select onchange="this.closest('tr').dataset.subject = this.value">
             {% for subject in subjects %}
             <option value="{{ subject }}" {% if item.subject == subject %}selected{% endif %}>{{ subject }}</option>
             {% endfor %}
@@ -108,12 +117,8 @@
   </details>
   {% endfor %}
 
-  <div class="actions">
-    <button class="primary" type="submit" name="continue" value="1">Speichern &amp; weiter zum Renderplan →</button>
-    <button type="submit">Nur speichern</button>
-  </div>
 </form>
 {% else %}
-<p class="muted">Noch keine LoRAs bekannt. Lege zuerst Subjekte an und scanne dann den Modellordner.</p>
+<p class="empty">Keine passenden LoRAs gefunden. <a href="/setup#subjects">Prüfe die Subjekte</a> und scanne den Modellordner erneut.</p>
 {% endif %}
 {% endblock %}

@@ -1,14 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Report{% endblock %}
+{% block title %}Auswertung{% endblock %}
 {% block content %}
 
 <div class="report-head">
   <div>
-    <h2 style="margin:0">Auswertung &amp; Bildvergleich</h2>
-    <p class="hint" style="margin:4px 0 0">
-      Vergleiche deine LoRA-Checkpoints im Ranking oder direkt anhand ihrer Bilder.
-      Klicke auf ein Bild für die Großansicht.
-    </p>
+    <h1>Auswertung</h1>
+    <p class="muted">Vergleiche die Bilder unter gleichen Bedingungen. Öffne ein Bild, um seine Einzelwerte zu sehen.</p>
   </div>
   {% if runs %}
   <div class="run-filter">
@@ -21,10 +18,16 @@
         {% endfor %}
       </select>
     </form>
-    <a href="#manage-runs">Runs verwalten</a>
   </div>
   {% endif %}
 </div>
+{% if payload.results or payload.compare or runs %}
+<nav class="section-links" aria-label="Auf dieser Seite">
+  {% if payload.compare %}<a class="button primary" href="#compare-section">Bilder direkt vergleichen</a>{% endif %}
+  {% if payload.results %}<a class="button" href="#ranking">Ranking</a><a class="button" href="#paired-section">A/B-Vergleich</a>{% endif %}
+  {% if runs %}<a class="button" href="#manage-runs">Runs verwalten</a>{% endif %}
+</nav>
+{% endif %}
 
 {% if payload.legacy_images or payload.legacy_scores %}
 <p class="hint">Altbestand: {{ payload.legacy_images }} Bilder ohne eingefrorene Render-Konfiguration, {{ payload.legacy_scores }} mit Scores unbekannter Herkunft.</p>
@@ -47,7 +50,7 @@
 
 {% if payload.total_images %}
 <section class="card report-coverage" aria-labelledby="report-coverage-title">
-  <h2 class="k" id="report-coverage-title">Bewertungsabdeckung</h2>
+  <h2 id="report-coverage-title">Bewertungsabdeckung</h2>
   {% set total = payload.total_images %}
   {% set vlm_complete = payload.vlm.get('complete', 0) %}
   <p><strong>VLM-Bewertung: {{ vlm_complete }}/{{ total }} Bilder vollständig</strong></p>
@@ -112,7 +115,7 @@
     {% if best.images %}
     <div class="winner-shots">
       {% for img in best.images[:4] %}
-      <div class="shot shot-clickable"
+      <button type="button" class="shot shot-clickable" aria-haspopup="dialog"
            onclick="openImageModal(this)"
            data-path="/images/{{ img.path }}"
            data-lora="{{ img.lora_id }}"
@@ -129,18 +132,18 @@
            data-quality="{{ '%.0f%%'|format(img.quality * 100) if img.quality is not none else 'nicht gemessen' }}"
            data-status="{{ 'Ausfall' if img.failed else ('OK' if img.passed else 'Grenzwertig') }}">
         <img src="/images/{{ img.path }}" alt="{{ img.scenario }}" loading="lazy">
-        <div class="meta">
+        <span class="meta">
           {{ img.scenario }} · s{{ img.seed }}
           <span class="score-badge {{ 'bad' if img.failed else ('good' if img.passed else '') }}">{{ '%.0f%%'|format(img.utility * 100) }}</span>
-        </div>
-      </div>
+        </span>
+      </button>
       {% endfor %}
     </div>
     {% endif %}
   </div>
   {% endif %}
 
-  <h2>1 · Ranking der Einstellungen <span class="muted" style="text-transform:none;letter-spacing:0">· {{ payload.samples }} bewertete Bilder · Klick auf „Bilder“ klappt die Vorschau auf</span></h2>
+  <h2 id="ranking">Ranking der Einstellungen</h2>
   <p class="hint">Platzierungen gelten nur innerhalb desselben Subjekts, Profils und derselben Bedingung. Die Abdeckung zeigt gemessene Bilder je Achse; in den Gesamtwert gehen nur durchgängig gemessene Achsen ein.</p>
   <div class="table-scroll" role="region" aria-label="Ranking" tabindex="0">
   <table>
@@ -188,7 +191,7 @@
       </td>
       <td>
         <div class="group-actions">
-          <button type="button" class="btn-sm" onclick="toggleOpGallery('gal-{{ loop.index }}')">
+          <button type="button" class="btn-sm" aria-expanded="false" aria-controls="gal-{{ loop.index }}" onclick="toggleOpGallery(this)">
             {{ r.images|length }} Bilder ▾
           </button>
           <form method="post" action="/report/rescore-lora" style="margin:0">
@@ -220,7 +223,7 @@
       <td colspan="11">
         <div class="grid">
           {% for img in r.images %}
-          <div class="shot shot-clickable {{ 'shot-fail' if img.failed else ('shot-pass' if img.passed else '') }}"
+          <button type="button" class="shot shot-clickable {{ 'shot-fail' if img.failed else ('shot-pass' if img.passed else '') }}" aria-haspopup="dialog"
                onclick="openImageModal(this)"
                data-path="/images/{{ img.path }}"
                data-lora="{{ img.lora_id }}"
@@ -237,12 +240,12 @@
                data-quality="{{ '%.0f%%'|format(img.quality * 100) if img.quality is not none else 'nicht gemessen' }}"
                data-status="{{ 'Ausfall' if img.failed else ('OK' if img.passed else 'Grenzwertig') }}">
             <img src="/images/{{ img.path }}" alt="{{ img.scenario }}" loading="lazy">
-            <div class="meta">
-              <strong>{{ img.scenario }}</strong> · seed {{ img.seed }}<br>
+            <span class="meta">
+              <strong>{{ img.scenario }}</strong> · Seed {{ img.seed }}<br>
               Score: <strong>{{ '%.0f%%'|format(img.utility * 100) }}</strong>
               {% if img.failed %}<span class="err">· Ausfall</span>{% elif img.passed %}<span class="ok">· OK</span>{% endif %}
-            </div>
-          </div>
+            </span>
+          </button>
           {% endfor %}
         </div>
       </td>
@@ -261,7 +264,8 @@
     </div>
   </details>
 
-  <h2>2 · Szenario-Matrix <span class="muted" style="text-transform:none;letter-spacing:0">· Klicke auf eine Zelle, um genau diese Bilder darunter zu sehen</span></h2>
+  <h2>Szenario-Matrix</h2>
+  <p class="hint">Wähle einen Wert, um die Bilder dieses Szenarios zu vergleichen.</p>
   <div class="table-scroll" role="region" aria-label="Szenario-Matrix" tabindex="0">
   <table class="matrix">
     <tr>
@@ -274,12 +278,11 @@
       {% for s in payload.scenario_names %}
         {% set cell = payload.matrix.get(op, {}).get(s) %}
         {% if cell %}
-        <td class="matrix-cell"
-            style="background: {{ cell.shade }}"
-            onclick="jumpToCompare('{{ s }}')"
-            title="{{ op }} in {{ s }}: {{ '%.0f%%'|format(cell.mean * 100) }} ({{ cell.n }} Bilder) – Klicken zum Vergleichen">
-          {{ '%.0f%%'|format(cell.mean * 100) }}
-          <div class="cell-sub">{{ cell.n }}×</div>
+        <td style="background: {{ cell.shade }}">
+          <button type="button" class="matrix-cell" data-scenario="{{ s }}" onclick="jumpToCompare(this.dataset.scenario)"
+                  aria-label="{{ op }} in {{ s }}: {{ '%.0f%%'|format(cell.mean * 100) }}, {{ cell.n }} Bilder vergleichen">
+            {{ '%.0f%%'|format(cell.mean * 100) }} <span class="cell-sub">{{ cell.n }}×</span>
+          </button>
         </td>
         {% else %}
         <td class="dim">–</td>
@@ -327,7 +330,8 @@
   </div>
   {% endif %}
 
-  <h2 id="paired-section">Gepaarter Vergleich <span class="muted" style="text-transform:none;letter-spacing:0">· A gegen B nur auf Szenario/Seed-Zellen, die beide gerendert haben – z. B. neuer Trainingslauf gegen alten</span></h2>
+  <h2 id="paired-section">A/B-Vergleich</h2>
+  <p class="hint">Vergleicht zwei Einstellungen nur dort, wo beide dasselbe Szenario mit demselben Seed gerendert haben.</p>
   <form method="get" action="/report#paired-section" class="compare-toolbar paired-form">
     <input type="hidden" name="run" value="{{ selected or '' }}">
     <datalist id="op-list">{% for result in payload.results %}<option value="{{ result.op }}">{% endfor %}</datalist>
@@ -378,7 +382,8 @@
 {% endif %}
 
 {% if payload.compare %}
-<h2 id="compare-section">3 · Side-by-Side Bildvergleich <span class="muted" style="text-transform:none;letter-spacing:0">· Gleiches Szenario &amp; gleicher Seed direkt nebeneinander über alle LoRAs/Epochen</span></h2>
+<h2 id="compare-section" tabindex="-1">Bilder direkt vergleichen</h2>
+<p class="hint">Bilder innerhalb einer Gruppe teilen sich Szenario und Seed.</p>
 
 <div class="compare-toolbar">
   <div class="group-meta">
@@ -398,8 +403,8 @@
       {% endfor %}
     </select>
   </div>
-  <span class="hint" style="margin:0">Tipp: Ideal um zu sehen, ab welcher Epoche oder Stärke das Gesicht kippt oder überbrennt.</span>
 </div>
+<p id="compare-empty" class="empty" role="status" hidden>Keine Bilder für diese Kombination. Wähle ein anderes Szenario oder einen anderen Seed.</p>
 
 {% for row in payload.compare %}
 <div class="compare-block" data-scenario="{{ row.scenario }}" data-seed="{{ row.seed }}">
@@ -412,7 +417,7 @@
     {% for op in payload.operating_points %}
       {% set img = row.by_op.get(op) %}
       {% if img %}
-      <div class="shot shot-clickable {{ 'shot-fail' if img.failed else ('shot-pass' if img.passed else '') }}"
+      <button type="button" class="shot shot-clickable {{ 'shot-fail' if img.failed else ('shot-pass' if img.passed else '') }}" aria-haspopup="dialog"
            onclick="openImageModal(this)"
            data-path="/images/{{ img.path }}"
            data-lora="{{ img.lora_id }}"
@@ -429,7 +434,7 @@
            data-quality="{{ '%.0f%%'|format(img.quality * 100) if img.quality is not none else 'nicht gemessen' }}"
            data-status="{{ 'Ausfall' if img.failed else ('OK' if img.passed else ('Grenzwertig' if img.utility is not none else 'Ranking ausstehend')) }}">
         <img src="/images/{{ img.path }}" alt="{{ op }}" loading="lazy">
-        <div class="meta">
+        <span class="meta">
           <strong>{{ img.lora_id }}</strong> · ep{{ img.epoch }} · s{{ '%g'|format(img.strength) }}<br>
           {% if img.utility is not none %}
             Score: <strong>{{ '%.0f%%'|format(img.utility * 100) }}</strong>
@@ -437,8 +442,8 @@
           {% else %}
             <span class="muted">{{ {'complete': 'Ranking ausstehend', 'pending': 'VLM ausstehend', 'partial': 'VLM nicht vollständig', 'no_questions': 'Szenario-Prüffragen fehlen', 'rejected': 'VLM-Bewertung verworfen'}[img.vlm_status] }}</span>
           {% endif %}
-        </div>
-      </div>
+        </span>
+      </button>
       {% endif %}
     {% endfor %}
   </div>
@@ -459,16 +464,16 @@
 </details>
 {% endif %}
 
-<div id="img-modal" class="modal" onclick="if(event.target===this)closeImageModal()">
-  <div class="box img-modal-box">
+<dialog id="img-modal" class="image-dialog" aria-labelledby="im-title" onclick="if(event.target===this)this.close()">
+  <div>
     <div class="head">
       <strong id="im-title">Bilddetails</strong>
-      <button type="button" class="btn-sm" onclick="closeImageModal()">✕</button>
+      <button type="button" class="btn-sm" onclick="this.closest('dialog').close()" autofocus>Schließen</button>
     </div>
     <div class="body img-modal-body">
       <div class="img-modal-preview">
         <a id="im-link" href="#" target="_blank" title="Originalbild in neuem Tab öffnen">
-          <img id="im-img" src="" alt="Vorschau">
+          <img id="im-img" alt="Vorschau">
         </a>
       </div>
       <div class="img-modal-meta">
@@ -491,6 +496,6 @@
       </div>
     </div>
   </div>
-</div>
+</dialog>
 
 {% endblock %}

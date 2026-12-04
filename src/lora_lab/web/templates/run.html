@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Run{% endblock %}
+{% block title %}Rendern und bewerten{% endblock %}
 {% macro new_renders(remaining, total) %}
   {%- if remaining is defined -%}
     {{ 'ca. ' if remaining else '' }}{{ remaining }} {{ 'neues Bild' if remaining == 1 else 'neue Bilder' }}
@@ -8,16 +8,20 @@
   {%- endif -%}
 {% endmacro %}
 {% block content %}
-<h2>Lauf</h2>
-<nav class="actions run-nav" aria-label="Bereiche auf der Run-Seite">
-  <a class="button" href="#generate">Bilder generieren</a>
-  <a class="button" href="#scoring">Bilder bewerten</a>
-  <a class="button" href="#run-live">Zum Fortschritt</a>
+<h1>Rendern und bewerten</h1>
+<p class="muted">Rendere einen kurzen Test oder den vollständigen Plan. Die Bewertung prüft anschließend die gespeicherten Bilder.</p>
+<nav class="section-links" aria-label="Auf dieser Seite">
+  {% if snapshot.running %}<a class="button primary" href="#run-live">Lauf aktiv: Fortschritt ansehen</a>{% endif %}
+  <a href="#generate">Bilder generieren</a>
+  <a href="#queue">Warteschlange</a>
+  {% if not snapshot.running %}<a href="#run-live">Fortschritt</a>{% endif %}
+  <a href="#scoring">Bilder bewerten</a>
 </nav>
 
 <h2 id="generate">Bilder generieren</h2>
+{% if render_runs %}
 <form method="get" action="/run" class="field-action render-plan">
-  <label for="render-run">Renderplan</label>
+  <label for="render-run">Aktuellen oder gespeicherten Renderplan auswählen</label>
   <select id="render-run" name="render_run">
     <option value="">Aktuelles Grid</option>
     {% for run in render_runs %}
@@ -26,22 +30,28 @@
   </select>
   <button type="submit">Plan anzeigen</button>
 </form>
+{% else %}
+<p class="muted">Aktueller Renderplan: {{ project.grid.name }} ({{ project.grid.profile }})</p>
+{% endif %}
 {% if plan.error %}<div class="flash err">{{ plan.error }}</div>{% endif %}
 {% if plan.warning %}<div class="flash">{{ plan.warning }}</div>{% endif %}
 
-<div class="cards">
-  <div class="card"><div class="k">Renderjobs</div><div class="v">{{ plan.total }}</div>
-    {% if plan.remaining is defined %}<div class="hint">{{ plan.remaining }} von {{ plan.total }} offen{% if not render_run %} (Vorschau){% endif %} · {{ plan.profile }}</div>{% endif %}</div>
-  <div class="card"><div class="k">LoRAs</div><div class="v">{{ plan.loras | length }}</div>
-    {% if plan.loras %}<details><summary>Auswahl anzeigen</summary>{{ plan.loras | map(attribute='id') | join(', ') }}</details>{% endif %}
-    <a href="/loras">{{ 'Aktuelle Auswahl ändern' if render_run else 'Auswahl ändern' }} →</a></div>
-  <div class="card"><div class="k">Szenarien</div><div class="v">{{ plan.scenarios | length }}</div>
-    {% if plan.scenarios %}<details><summary>Auswahl anzeigen</summary>{{ plan.scenarios | map(attribute='id') | join(', ') }}</details>{% endif %}
-    <a href="/setup/grid">{{ 'Aktuelle Auswahl ändern' if render_run else 'Auswahl ändern' }} →</a></div>
-  <div class="card"><div class="k">Referenzen</div>
-    <div class="v">{{ refs_ok }}/{{ refs_total }}</div>
-    <a href="/setup">pflegen →</a></div>
-</div>
+{% if not plan.error %}
+<p class="muted"><strong>{{ plan.total }} Renderjobs</strong>{% if plan.remaining is defined %} · {{ plan.remaining }} von {{ plan.total }} offen{% if not render_run %} (Vorschau){% endif %}{% endif %}</p>
+<details class="help-box">
+  <summary>Im Plan: {{ plan.loras | length }} LoRAs und {{ plan.scenarios | length }} Szenarien</summary>
+  <div class="help-grid">
+    <div><strong>LoRAs</strong>
+      {% if plan.loras %}<details><summary>Auswahl anzeigen</summary>{{ plan.loras | map(attribute='id') | join(', ') }}</details>{% endif %}
+      <a href="/loras">{{ 'Aktuelle Auswahl ändern' if render_run else 'LoRAs auswählen' }}</a></div>
+    <div><strong>Szenarien</strong>
+      {% if plan.scenarios %}<details><summary>Auswahl anzeigen</summary>{{ plan.scenarios | map(attribute='id') | join(', ') }}</details>{% endif %}
+      <a href="/setup/grid">{{ 'Aktuelle Auswahl ändern' if render_run else 'Szenarien auswählen' }}</a></div>
+    <div><strong>Referenzbilder</strong><br>{{ refs_ok }} von {{ refs_total }} Subjekten mit Referenzbildern<br>
+      <a href="/setup#subjects">Referenzbilder verwalten</a></div>
+  </div>
+</details>
+{% endif %}
 
 {% if not plan.error and not plan.loras %}<div class="flash err">Keine LoRAs im Renderplan — <a href="/loras">LoRAs auswählen</a>.</div>{% endif %}
 {% if not plan.error and not plan.scenarios %}<div class="flash err">Keine Szenarien im Renderplan — <a href="/setup/grid">Szenarien auswählen</a>.</div>{% endif %}
@@ -63,9 +73,7 @@
       {{ 'Grid fortsetzen' if render_run else 'Grid starten' }} · {{ new_renders(plan.remaining, plan.total) }}
     </button>
   </form>
-<p class="hint">Die Vorschau rechnet mit einem Bild pro offenem Renderjob. Bereits gerenderte Jobs werden wiederverwendet.
-  Der Smoke-Test prüft {{ plan.smoke_total }} Einstellungen mit demselben Szenario und Seed und der Stärke am nächsten zu 1.</p>
-{% if render_runs and not render_run %}<p class="hint">Einen bestehenden Run setzt du fort, indem du ihn oben als Renderplan auswählst.</p>{% endif %}
+<p class="hint">Der Smoke-Test rendert nur ein Szenario mit einem Seed. Das vollständige Grid rendert alle geplanten Einstellungen. Bereits gerenderte Jobs werden wiederverwendet.</p>
 {% endif %}
 
 <h2 id="queue">Warteschlange</h2>
@@ -107,6 +115,8 @@
   </tbody>
 </table>
 </div>
+{% else %}
+<p class="empty">Keine Renderpläne in der Warteschlange.</p>
 {% endif %}
 {% if queue_open %}
 <form method="post" class="actions" action="/run/queue/start{% if render_run %}?render_run={{ render_run|urlencode }}{% endif %}">
@@ -115,8 +125,8 @@
 <p class="hint">Die Runs laufen in Listenreihenfolge. Scoring-Fehler halten die Warteschlange nicht an; fehlende Scores kannst du unten nachholen. Nach einem Renderfehler oder Neustart hier fortsetzen. Einen defekten Eintrag kannst du entfernen, ohne bereits erzeugte Ergebnisse zu löschen.</p>
 {% endif %}
 
-<div id="run-live" data-finished-at="{{ snapshot.finished_at or '' }}">
-  <h2>Fortschritt</h2>
+<section id="run-live" class="run-live" data-finished-at="{{ snapshot.finished_at or '' }}" aria-labelledby="run-progress-title">
+  <h2 id="run-progress-title">Fortschritt</h2>
   <progress id="run-bar" aria-labelledby="run-label" max="{{ snapshot.progress.total or 1 }}"
             {% if not snapshot.running or snapshot.progress.total %}value="{{ snapshot.progress.done }}"{% endif %}></progress>
   <p class="muted" id="run-label" role="status">
@@ -139,10 +149,10 @@
   {% if completed %}
   <div class="actions">
     <a class="button" href="#scoring">Zur Bewertung →</a>
-    <a class="button" href="/report">Zum Report →</a>
+    <a class="button" href="/report">Auswertung öffnen</a>
   </div>
   {% endif %}
-</div>
+</section>
 
 <h2 id="scoring">Bilder bewerten</h2>
 <p class="hint">lora-lab speichert die Bewertung pro Bild. Im <a href="/report">Report</a> siehst du die Einzelwerte beim Klick auf ein Bild und die zusammengefassten Werte im Ranking.</p>

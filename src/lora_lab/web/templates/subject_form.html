@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ 'Neues Subjekt' if is_new else subject.id }}{% endblock %}
 {% block content %}
-<h2>{{ 'Neues Subjekt' if is_new else 'Subjekt bearbeiten' }}</h2>
+<h1>{{ 'Subjekt anlegen' if is_new else 'Subjekt bearbeiten' }}</h1>
 
 <form method="post" action="/setup/subjects/save">
   <input type="hidden" name="is_new" value="{{ 'true' if is_new else 'false' }}">

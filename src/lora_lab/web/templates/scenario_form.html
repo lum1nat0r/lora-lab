@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ 'Neues Szenario' if is_new else scenario.id }}{% endblock %}
 {% block content %}
-<h2>{{ 'Neues Szenario' if is_new else 'Szenario bearbeiten' }}</h2>
+<h1>{{ 'Szenario anlegen' if is_new else 'Szenario bearbeiten' }}</h1>
 
 <form method="post" action="/setup/scenarios/save">
   <input type="hidden" name="is_new" value="{{ 'true' if is_new else 'false' }}">
@@ -37,7 +37,7 @@
     keine Identität (Haare, Gesicht), sonst konkurriert der Prompt mit dem LoRA.
   </div>
 
-  <h3>Attribute</h3>
+  <h2>Prüffragen zum Szenario</h2>
   <p class="hint">Jedes Attribut ist eine Ja/Nein-Frage an den Judge. Nur diese werden
     bewertet, nicht der ganze Prompt. Gewicht optional (Default 1).</p>
 

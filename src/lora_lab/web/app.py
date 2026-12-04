@@ -92,7 +92,7 @@ def create_app(
             elif db.has_unscored_completed_images():
                 next_step = ("/run#scoring", "Bilder bewerten", "Es gibt fertige Bilder ohne Bewertung.")
             elif images:
-                next_step = ("/report", "Report öffnen", "Sieh dir die Auswertung und den Bildvergleich an.")
+                next_step = ("/report", "Auswertung öffnen", "Sieh dir die Auswertung und den Bildvergleich an.")
             elif not project.subjects:
                 next_step = ("/setup/subjects/new", "Subjekt anlegen", "Ein Subjekt verbindet LoRAs mit ihrem Triggerwort und optionalen Referenzbildern.")
             elif not project.grid.loras:

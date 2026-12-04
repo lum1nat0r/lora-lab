@@ -243,7 +243,8 @@ def test_label_and_duel_pages(root: Path, tmp_path: Path) -> None:
 
     page = client.get("/label")
     assert page.status_code == 200
-    assert "Gold-Set labeln" in page.text
+    assert '<a href="/label" aria-current="page">Gold-Set</a>' in page.text
+    assert "Bilder fürs Gold-Set prüfen" in page.text
     assert "Is a ceramic vase visible?" in page.text
 
     res = client.post(
@@ -297,7 +298,7 @@ def test_report_gates_rejected_judge_and_compares_paired(root: Path, tmp_path: P
 
     paired = client.get("/report", params={"a": "lora_a@ep20@s1", "b": "lora_b@ep20@s1"})
     assert paired.status_code == 200
-    assert "Gepaarter Vergleich" in paired.text
+    assert '<h2 id="paired-section">A/B-Vergleich</h2>' in paired.text
     assert "Kein belastbarer Unterschied" in paired.text
     missing = client.get("/report", params={"a": "lora_a@ep20@s1", "b": "nope@ep1@s1"})
     assert "keine gemeinsamen" in missing.text

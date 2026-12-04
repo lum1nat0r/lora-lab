@@ -277,29 +277,34 @@ document.addEventListener("DOMContentLoaded", () => {
 
 // -- report gallery, compare & lightbox -----------------------------------
 
-function toggleOpGallery(id) {
-  const row = document.getElementById(id);
-  if (row) row.hidden = !row.hidden;
+function toggleOpGallery(button) {
+  const row = document.getElementById(button.getAttribute("aria-controls"));
+  row.hidden = !row.hidden;
+  button.setAttribute("aria-expanded", String(!row.hidden));
 }
 
 function filterCompare() {
   const scen = document.getElementById("cmp-scenario")?.value || "";
   const seed = document.getElementById("cmp-seed")?.value || "";
+  let matches = 0;
   document.querySelectorAll(".compare-block").forEach((block) => {
     const okScen = !scen || block.dataset.scenario === scen;
     const okSeed = !seed || block.dataset.seed === seed;
     block.hidden = !(okScen && okSeed);
+    if (!block.hidden) matches++;
   });
+  document.getElementById("compare-empty").hidden = matches > 0;
 }
 
 function jumpToCompare(scenario) {
   const sel = document.getElementById("cmp-scenario");
-  if (sel) {
-    sel.value = scenario;
-    filterCompare();
-  }
+  if (!sel) return;
+  sel.value = scenario;
+  document.getElementById("cmp-seed").value = "";
+  filterCompare();
   const section = document.getElementById("compare-section");
-  if (section) section.scrollIntoView({ behavior: "smooth" });
+  section.focus({ preventScroll: true });
+  section.scrollIntoView();
 }
 
 function openImageModal(el) {
@@ -336,14 +341,5 @@ function openImageModal(el) {
     defVal.textContent = d.defects || "";
     defRow.hidden = !d.defects;
   }
-  modal.classList.add("open");
+  modal.showModal();
 }
-
-function closeImageModal() {
-  const modal = document.getElementById("img-modal");
-  if (modal) modal.classList.remove("open");
-}
-
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeImageModal();
-});

@@ -55,13 +55,12 @@ Most of the setup no longer needs a terminal. Open `http://<host>:8199/`:
 
 | Page | What it does |
 |---|---|
-| **Setup** | create/edit scenarios (prompt + attribute checklist), create subjects, import a scenario pack, manage reference images |
+| **Übersicht** | suggested next step and recent renders |
+| **Einrichtung** | edit scenarios and subjects, manage reference images, and configure test combinations |
 | **LoRAs** | scan `models/loras`, pick candidates, assign them to a subject, set epochs |
-| **Run** | smoke-test, continue or queue a render plan, score completed jobs and watch live progress |
-| **Report** | ranking, scenario matrix, strength/epoch curves, paired A-vs-B comparison |
-| **Gold-Set** | label images by hand (attributes + defects) to calibrate the VLM judge |
-| **Blind-A/B** | vote between two anonymous images of the same scenario and seed; Bradley-Terry standings |
-| **Fizgig ↗** | opens the Fizgig trainer UI in a new tab; set its address with `FIZGIG_URL` (default `http://localhost`) |
+| **Rendern & bewerten** | smoke-test, continue or queue a render plan, score completed jobs and watch live progress |
+| **Auswertung** | image comparison, ranking, scenario matrix, strength/epoch curves, paired A-vs-B comparison |
+| **Prüfwerkzeuge** | Gold-Set for manual labels, Blind-A/B for anonymous voting, and a link to Fizgig (`FIZGIG_URL`, default `http://localhost`) |
 
 Use **Smoke-Test** for one comparable render per candidate, or **Grid starten**
 to render the current grid. To render the remaining cells of an existing run,
@@ -77,8 +76,8 @@ ranks a comparison group when all its images have complete, usable prompt and
 defect checks and the prompt scores are comparable. A queue item marked
 **Rendern fertig** can still need scoring.
 
-Choose candidates on **LoRAs** and scenarios under **Setup → Grid**. On
-**Run**, use **Name des Laufs** to name the current plan before rendering or
+Choose candidates on **LoRAs** and scenarios under **Einrichtung → Testkombinationen einstellen**. On
+**Rendern & bewerten**, use **Name des Laufs** to name the current plan before rendering or
 queueing it, without changing the grid settings. **Renderplan zur Warteschlange
 hinzufügen** queues the full render plan, whether it's the
 current grid or a saved render plan.

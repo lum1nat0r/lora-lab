@@ -1,52 +1,43 @@
 {% extends "base.html" %}
-{% block title %}Dashboard{% endblock %}
+{% block title %}Übersicht{% endblock %}
 {% block content %}
 {% set href, label, description = next_step %}
-<section class="card dashboard-next" aria-labelledby="dashboard-next-title">
-  <div>
-    <h2 class="k" id="dashboard-next-title">Empfohlener nächster Schritt</h2>
+<div class="lab-board">
+  <div class="lab-intro">
+    <h1>LoRAs im Vergleich</h1>
+    <p>Rendere dieselben Szenarien mit verschiedenen LoRAs und vergleiche die Ergebnisse unter gleichen Bedingungen.</p>
+  </div>
+  <section class="dashboard-next" aria-labelledby="dashboard-next-title">
+    <h2 id="dashboard-next-title">Nächster Schritt</h2>
     <p>{{ description }}</p>
+    <a class="button primary" href="{{ href }}">{{ label }}</a>
+  </section>
+  <ol class="lab-flow" aria-label="Ablauf">
+    <li><div><h2><a href="/setup">Vorbereiten</a></h2>
+      <p>{{ scenarios }} Szenarien aktiv · <a href="/loras">{{ loras }} LoRAs gewählt</a></p></div></li>
+    <li><div><h2><a href="/run">Rendern und bewerten</a></h2>
+      <p>{{ counts.get('done', 0) }}/{{ counts.get('total', 0) }} Jobs fertig{% if counts.get('failed') %} · <span class="fail">{{ counts.failed }} fehlgeschlagen</span>{% endif %}</p></div></li>
+    <li><div><h2><a href="/report">Ergebnisse vergleichen</a></h2>
+      <p>{{ images }} gespeicherte Bilder</p></div></li>
+  </ol>
+</div>
+
+<section aria-labelledby="recent-title">
+  <h2 id="recent-title">Letzte Bilder</h2>
+  {% if recent %}
+  <div class="grid contact-sheet">
+    {% for img in recent %}
+    <figure class="shot">
+      <img src="/images/{{ img.path }}" alt="Render für {{ img.scenario }}" loading="lazy">
+      <figcaption class="meta">
+        <strong>{{ img.scenario }}</strong> · Seed {{ img.seed }}<br>
+        {{ img.subject }} · Epoche {{ img.epoch }} · Stärke {{ img.strength }}
+      </figcaption>
+    </figure>
+    {% endfor %}
   </div>
-  <a class="button primary" href="{{ href }}">{{ label }} →</a>
+  {% else %}
+  <p class="empty">Hier erscheinen die Bilder nach dem ersten Renderlauf.</p>
+  {% endif %}
 </section>
-
-<div class="cards">
-  <div class="card"><div class="k">Jobs</div><div class="v">{{ counts.get('total', 0) }}</div></div>
-  <div class="card"><div class="k">Fertig</div><div class="v ok">{{ counts.get('done', 0) }}</div></div>
-  <div class="card"><div class="k">Offen</div><div class="v">{{ counts.get('pending', 0) }}</div></div>
-  <div class="card"><div class="k">Fehler</div><div class="v {{ 'fail' if counts.get('failed', 0) else '' }}">{{ counts.get('failed', 0) }}</div></div>
-  <div class="card"><div class="k">Bilder</div><div class="v">{{ images }}</div></div>
-  <div class="card"><div class="k">Setup</div><div class="v" style="font-size:15px">
-    {{ loras }} LoRAs · {{ scenarios }} Szenarien</div><a href="/setup">bearbeiten →</a></div>
-</div>
-
-<h2>Schnellstart</h2>
-<table>
-  <tr><th>Schritt</th><th>Wo</th><th>Status</th></tr>
-  <tr><td>1 · Szenarien anlegen</td><td><a href="/setup">Setup</a></td>
-      <td>{{ scenarios }} vorhanden</td></tr>
-  <tr><td>2 · Subjekte + Referenzen</td><td><a href="/setup">Setup</a></td><td>–</td></tr>
-  <tr><td>3 · LoRAs auswählen</td><td><a href="/loras">LoRAs</a></td>
-      <td>{{ loras }} gewählt</td></tr>
-  <tr><td>4 · Generieren &amp; Scoren</td><td><a href="/run">Run</a></td>
-      <td>{{ counts.get('done', 0) }} Jobs fertig</td></tr>
-  <tr><td>5 · Auswerten</td><td><a href="/report">Report</a></td><td>–</td></tr>
-</table>
-
-<h2>Letzte Bilder</h2>
-{% if recent %}
-<div class="grid">
-  {% for img in recent %}
-  <div class="shot">
-    <img src="/images/{{ img.path }}" alt="{{ img.scenario }}" loading="lazy">
-    <div class="meta">
-      {{ img.subject }} · ep{{ img.epoch }} · s{{ img.strength }}<br>
-      {{ img.scenario }} · seed {{ img.seed }}
-    </div>
-  </div>
-  {% endfor %}
-</div>
-{% else %}
-<p class="muted">Noch keine Bilder gerendert. <a href="/run">Run starten →</a></p>
-{% endif %}
 {% endblock %}
