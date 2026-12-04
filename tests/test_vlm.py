@@ -160,3 +160,26 @@ def test_prompt_goes_into_request(tmp_path: Path) -> None:
 
     judge, image = judge_with(handler, tmp_path)
     assert judge.judge(image, ATTRS, prompt="portrait, {json}")["a"] is True
+
+
+def test_judge_calls_are_serialized(tmp_path: Path) -> None:
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    state = {"active": 0, "peak": 0}
+    gate = threading.Lock()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        with gate:
+            state["active"] += 1
+            state["peak"] = max(state["peak"], state["active"])
+        time.sleep(0.05)
+        with gate:
+            state["active"] -= 1
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"a": true, "b": false}'}}]})
+
+    judge, image = judge_with(handler, tmp_path)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(lambda _: judge.judge(image, ATTRS), range(4)))
+    assert state["peak"] == 1

@@ -58,11 +58,9 @@ DEFECT_QUESTIONS: dict[str, str] = {
 PROMPT_DEFECT_QUESTIONS: dict[str, str] = {
     "clothing_ignored": (
         "Does the clothing contradict the prompt (wrong garment, wrong colour or missing)?"
-        " Answer null if the prompt names no clothing."
     ),
     "expression_mismatch": (
         "Does the facial expression clearly differ from the one the prompt asks for?"
-        " Answer null if the prompt names no expression."
     ),
     "background_leak": (
         "Does the background or setting contradict the prompt, for example a"

@@ -33,8 +33,10 @@ SYSTEM = (
 )
 
 INSTRUCTIONS = """Inspect the image and answer each question with true, false or null.
-Return only a JSON object with exactly these keys. Use null when the image does
-not let you decide.
+Return only a JSON object with exactly these keys. Answer false when the
+described condition is not visible in the image, for example when the relevant
+body part is outside the frame. Use null only when the evidence is genuinely
+ambiguous.
 
 Questions:
 {questions}
@@ -91,6 +93,8 @@ class VLMJudge:
         self.stats = {"requests": 0, "parsed": 0, "refused": 0, "errors": 0}
         # scoring runs in a thread pool; plain += can lose counts
         self._stats_lock = threading.Lock()
+        # serialize VLM requests: concurrent calls make qwen2.5vl answer all-null
+        self._infer_lock = threading.Lock()
 
     def _bump(self, key: str) -> None:
         with self._stats_lock:
@@ -162,23 +166,24 @@ class VLMJudge:
 
         self._bump("requests")
         payload = None
-        for attempt in (0, 1):
-            try:
-                response = self._client.post(self.settings.endpoint(), json=body)
-                response.raise_for_status()
-                payload = response.json()
-                break
-            except (httpx.HTTPError, json.JSONDecodeError) as exc:
-                # one retry on transient faults; a 4xx is the server's verdict
-                transient = isinstance(exc, httpx.TransportError) or (
-                    isinstance(exc, httpx.HTTPStatusError)
-                    and exc.response.status_code >= 500
-                )
-                if attempt == 0 and transient:
-                    time.sleep(1.0)
-                    continue
-                self._bump("errors")
-                return {a.id: None for a in attributes}
+        with self._infer_lock:
+            for attempt in (0, 1):
+                try:
+                    response = self._client.post(self.settings.endpoint(), json=body)
+                    response.raise_for_status()
+                    payload = response.json()
+                    break
+                except (httpx.HTTPError, json.JSONDecodeError) as exc:
+                    # one retry on transient faults; a 4xx is the server's verdict
+                    transient = isinstance(exc, httpx.TransportError) or (
+                        isinstance(exc, httpx.HTTPStatusError)
+                        and exc.response.status_code >= 500
+                    )
+                    if attempt == 0 and transient:
+                        time.sleep(1.0)
+                        continue
+                    self._bump("errors")
+                    return {a.id: None for a in attributes}
 
         content = _message_text(payload)
         parsed = _parse_json(content)
