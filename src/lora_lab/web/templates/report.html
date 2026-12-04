@@ -278,7 +278,7 @@
       {% for s in payload.scenario_names %}
         {% set cell = payload.matrix.get(op, {}).get(s) %}
         {% if cell %}
-        <td style="background: {{ cell.shade }}">
+        <td style="--score-tint: {{ '%.0f%%'|format(cell.mean * 34) }}">
           <button type="button" class="matrix-cell" data-scenario="{{ s }}" onclick="jumpToCompare(this.dataset.scenario)"
                   aria-label="{{ op }} in {{ s }}: {{ '%.0f%%'|format(cell.mean * 100) }}, {{ cell.n }} Bilder vergleichen">
             {{ '%.0f%%'|format(cell.mean * 100) }} <span class="cell-sub">{{ cell.n }}×</span>

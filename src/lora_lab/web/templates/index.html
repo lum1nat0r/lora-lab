@@ -12,26 +12,18 @@
     <p>{{ description }}</p>
     <a class="button primary" href="{{ href }}">{{ label }}</a>
   </section>
-  <ol class="lab-flow" aria-label="Ablauf">
-    <li><div><h2><a href="/setup">Vorbereiten</a></h2>
-      <p>{{ scenarios }} Szenarien aktiv · <a href="/loras">{{ loras }} LoRAs gewählt</a></p></div></li>
-    <li><div><h2><a href="/run">Rendern und bewerten</a></h2>
-      <p>{{ counts.get('done', 0) }}/{{ counts.get('total', 0) }} Jobs fertig{% if counts.get('failed') %} · <span class="fail">{{ counts.failed }} fehlgeschlagen</span>{% endif %}</p></div></li>
-    <li><div><h2><a href="/report">Ergebnisse vergleichen</a></h2>
-      <p>{{ images }} gespeicherte Bilder</p></div></li>
-  </ol>
 </div>
 
-<section aria-labelledby="recent-title">
+<section class="lab-contact" aria-labelledby="recent-title">
   <h2 id="recent-title">Letzte Bilder</h2>
   {% if recent %}
-  <div class="grid contact-sheet">
+  <div class="contact-sheet">
     {% for img in recent %}
-    <figure class="shot">
+    <figure>
       <img src="/images/{{ img.path }}" alt="Render für {{ img.scenario }}" loading="lazy">
-      <figcaption class="meta">
-        <strong>{{ img.scenario }}</strong> · Seed {{ img.seed }}<br>
-        {{ img.subject }} · Epoche {{ img.epoch }} · Stärke {{ img.strength }}
+      <figcaption>
+        <strong>{{ img.scenario }}</strong><span>Seed {{ img.seed }}</span>
+        <small>{{ img.subject }} / Epoche {{ img.epoch }} / Stärke {{ img.strength }}</small>
       </figcaption>
     </figure>
     {% endfor %}
@@ -40,4 +32,13 @@
   <p class="empty">Hier erscheinen die Bilder nach dem ersten Renderlauf.</p>
   {% endif %}
 </section>
+
+<ol class="lab-flow" aria-label="Ablauf">
+  <li><div><h2><a href="/setup">Vorbereiten</a></h2>
+    <p>{{ scenarios }} Szenarien aktiv · <a href="/loras">{{ loras }} LoRAs gewählt</a></p></div></li>
+  <li><div><h2><a href="/run">Rendern und bewerten</a></h2>
+    <p>{{ counts.get('done', 0) }}/{{ counts.get('total', 0) }} Jobs fertig{% if counts.get('failed') %} · <span class="fail">{{ counts.failed }} fehlgeschlagen</span>{% endif %}</p></div></li>
+  <li><div><h2><a href="/report">Ergebnisse vergleichen</a></h2>
+    <p>{{ images }} gespeicherte Bilder</p></div></li>
+</ol>
 {% endblock %}
