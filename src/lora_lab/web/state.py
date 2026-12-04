@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from pathlib import Path
 
 from ..config import ProjectConfig, load_project
 from .runner import RunManager
+
+
+def vlm_configured(project: ProjectConfig) -> bool:
+    return bool((project.vlm_url or os.environ.get("VLM_JUDGE_URL"))
+                and (project.vlm_model or os.environ.get("VLM_JUDGE_MODEL")))
 
 
 class AppState:
@@ -28,6 +34,7 @@ class AppState:
 
     def reload(self) -> None:
         self.project = self._reload_fn()
+        self.report_cache.clear()
         self._collect_notices(self.project)
 
     def _collect_notices(self, project: ProjectConfig) -> None:

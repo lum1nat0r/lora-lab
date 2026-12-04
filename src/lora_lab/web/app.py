@@ -19,7 +19,7 @@ from .routes_loras import router as loras_router
 from .routes_review import router as review_router
 from .routes_runs import router as runs_router
 from .routes_setup import router as setup_router
-from .state import AppState
+from .state import AppState, vlm_configured
 
 HERE = Path(__file__).parent
 TEMPLATES = Jinja2Templates(directory=str(HERE / "templates"))
@@ -67,7 +67,8 @@ def create_app(
             cached = state.report_cache.get(run_id)
             if cached is not None and cached[0] == key:
                 return cached[1]
-            payload = build_report(db, run_id=run_id, bootstrap=800, stability_draws=300)
+            payload = build_report(db, run_id=run_id, bootstrap=800, stability_draws=300,
+                                   project=state.project)
         finally:
             db.close()
         state.report_cache[run_id] = (key, payload)
@@ -129,7 +130,7 @@ def create_app(
         db = store()
         try:
             runs = [dict(r) for r in db.runs()]
-            paired = _paired(db, payload, a, b, a_run, b_run) if a and b else None
+            paired = _paired(db, state.project, payload, a, b, a_run, b_run) if a and b else None
         finally:
             db.close()
         return TEMPLATES.TemplateResponse(
@@ -142,6 +143,7 @@ def create_app(
                 "selected": run,
                 "paired": paired,
                 "pair_query": {"a": a, "b": b, "a_run": a_run, "b_run": b_run},
+                "vlm": vlm_configured(state.project),
             },
         )
 
@@ -302,9 +304,16 @@ def _delete_error(message: str) -> RedirectResponse:
 
 
 def _paired(
-    db: Store, payload: dict, a: str, b: str, a_run: str | None, b_run: str | None
+    db: Store, project: ProjectConfig, payload: dict, a: str, b: str,
+    a_run: str | None, b_run: str | None,
 ) -> dict:
-    from ..analyze.report import gate_by_calibration, paired_report, samples_from_store
+    from ..analyze.report import (
+        gate_by_calibration,
+        paired_report,
+        samples_from_store,
+        vlm_ready_cohorts,
+    )
+    from ..analyze.stats import cohort
 
     samples = {}
     for side, name in (("a", a_run), ("b", b_run)):
@@ -314,11 +323,15 @@ def _paired(
             if row is None:
                 return {"error": f"Run '{name}' nicht gefunden"}
             run_id = int(row["id"])
-        samples[side] = gate_by_calibration(samples_from_store(db, run_id), payload["calibration"])
+        rows = gate_by_calibration(samples_from_store(db, run_id, project=project), payload["calibration"])
+        ready = vlm_ready_cohorts(rows)
+        samples[side] = [row for row in rows if cohort(row) in ready]
     result = paired_report(samples["a"], samples["b"], a, b, bootstrap=1000)
-    return result or {"error": f"{a} und {b} haben keine gemeinsamen Szenario/Seed-Zellen "
-                               "mit gleichem Subjekt, Profil, Bedingung und gemeinsamen Achsen "
-                               "(bei mehrdeutigen Namen die vollständige Einstellung wählen)."}
+    if result and result["axis_pairs"]["adherence"] == result["pairs"]:
+        return result
+    return {"error": f"{a} und {b} haben keine gemeinsamen Szenario/Seed-Zellen "
+                     "mit vergleichbaren VLM-Scores in vollständig bewerteten Gruppen "
+                     "(bei mehrdeutigen Namen die vollständige Einstellung wählen)."}
 
 
 def _run_id_from_name(state: AppState, run: str | None) -> int | None:

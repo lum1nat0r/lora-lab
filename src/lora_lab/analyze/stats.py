@@ -62,6 +62,8 @@ class Sample:
     condition: str = "lora"
     render_context: str | None = None
     score_provenance: dict[str, dict] = field(default_factory=dict)
+    run_id: int = 0
+    vlm_status: str = "pending"
 
 
 @dataclass

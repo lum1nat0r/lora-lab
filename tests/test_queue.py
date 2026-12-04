@@ -318,6 +318,11 @@ def test_queue_continues_when_vlm_is_unreachable(queue_project, comfy, monkeypat
         first, second = finished["queue"]
         assert "VLM-Anfragen fehlgeschlagen" in first["error"]
         assert second["error"] is None
+        page = client.get("/run").text
+        assert "Rendern fertig" in page
+        assert "Letzter Queue-Versuch: Scoring unvollständig:" in page
+        report = client.get("/api/report", params={"run": first["run_name"]}).json()
+        assert report["samples"] == 0 and report["vlm"] == {"pending": 1, "no_questions": 1}
         with Store(p.db_path) as store:
             run_id = store.run_by_name(first["run_name"])["id"]
             rows = store.scored_images(run_id)

@@ -149,13 +149,33 @@
 {% if completed %}
 <p class="hint">Bewertet werden nur Bilder aus abgeschlossenen Jobs. „Fehlende Scores“ ergänzt auch unvollständige oder veraltete Bewertungen. Bei einer Neubewertung werden auch passende vorhandene Scores neu berechnet. Bilder werden nicht neu gerendert.</p>
 <div class="score-runs">
-  {% for run_name in [none] + completed %}
-  {% set bulk = run_name is none %}
+  {% for run in [none] + completed %}
+  {% set bulk = run is none %}
   <form method="post" action="/run/score" class="card score-run{% if bulk %} score-all{% endif %}" aria-labelledby="score-scope-{{ loop.index }}">
-    <strong id="score-scope-{{ loop.index }}">{{ 'Alle Runs' if bulk else run_name }}</strong>
+    <div class="score-run-info">
+      <strong id="score-scope-{{ loop.index }}">{{ 'Alle Runs' if bulk else run.name }}</strong>
+      {% if not bulk %}
+      {% set complete = run.counts.get('complete', 0) %}
+      <div class="hint">
+        {{ run.total }} Bilder gerendert ·
+        {% if complete == run.total %}VLM vollständig
+        {% elif not vlm %}VLM nicht konfiguriert
+        {% elif complete or run.counts.get('partial') %}VLM unvollständig
+        {% else %}VLM ausstehend{% endif %}
+        ({{ complete }}/{{ run.total }})
+      </div>
+      {% if run.counts.get('no_questions') %}
+      <div class="hint">{{ run.counts.no_questions }} Bilder ohne Szenario-Prüffragen · <a href="/setup">Szenarien prüfen →</a></div>
+      {% endif %}
+      {% if run.counts.get('rejected') %}
+      <div class="hint">VLM-Ergebnisse verworfen · <a href="/label">Kalibrierung prüfen →</a></div>
+      {% endif %}
+      {% if run.error and (run.counts.get('pending') or run.counts.get('partial')) %}<div class="hint err">Letzter Queue-Versuch: {{ run.error }}</div>{% endif %}
+      {% endif %}
+    </div>
     <input type="hidden" name="render_run" value="{{ render_run or '' }}">
     {% if bulk %}<input type="hidden" name="all_runs" value="1">
-    {% else %}<input type="hidden" name="run" value="{{ run_name }}">{% endif %}
+    {% else %}<input type="hidden" name="run" value="{{ run.name }}">{% endif %}
     <div class="score-actions">
       <button type="submit" class="primary" name="mode" value="missing" data-run-button {% if snapshot.running %}disabled{% endif %}>{{ 'Fehlende Scores für alle Runs berechnen' if bulk else 'Fehlende Scores berechnen' }}</button>
       <button type="submit" name="mode" value="force" data-run-button {% if snapshot.running %}disabled{% endif %}

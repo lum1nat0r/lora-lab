@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from lora_lab.analyze.agreement import MIN_LABELS, agreement, cohen_kappa
-from lora_lab.analyze.report import gate_by_calibration
+from lora_lab.analyze.report import gate_by_calibration, vlm_ready_cohorts
 from lora_lab.analyze.stats import Sample, is_fail, is_pass, paired_difference
 from lora_lab.analyze.tournament import bradley_terry, pick_pair, standings
 from lora_lab.config import load_project
@@ -38,10 +38,14 @@ def test_agreement_status_and_gate() -> None:
     # defects all "absent" on both sides: no evidence either way
     assert result["defects"]["status"] == "uncalibrated"
 
-    sample = Sample("l", "s", "sc", 1, identity=0.9, adherence=0.2, quality=0.5, defects=("x",))
+    sample = Sample("l", "s", "sc", 1, identity=0.9, adherence=0.2, quality=0.5,
+                    defects=("x",), vlm_status="complete")
+    assert vlm_ready_cohorts([sample]) == {("s", "fast", "lora")}
     gated = gate_by_calibration([sample], result)
     assert gated[0].adherence is None
     assert gated[0].defects == ("x",)
+    assert gated[0].vlm_status == "rejected"
+    assert vlm_ready_cohorts(gated) == set()
 
 
 def test_too_few_labels_is_uncalibrated() -> None:
@@ -219,12 +223,15 @@ def _seed(root: Path, tmp: Path):
             target.parent.mkdir(parents=True, exist_ok=True)
             Image.effect_noise((64, 64), 120).convert("RGB").save(target)
             store.add_image(job_id, 0, "frame.png", "", "output", relative, "sha", 64, 64, 1)
+            store.set_status(job_id, "done")
     rows = store.images_for_run(run_id)
     for row in rows:
         store.add_score(row["id"], "health", "v1", "quality", 0.5, {})
         # the judge always claims the vase is there
         store.add_score(row["id"], "adherence", "v1", "adherence", 1.0,
-                        {"passed": ["object_present"], "failed": [], "missing": []})
+                        {"judge": "vlm", "passed": ["object_present"], "failed": [], "missing": []})
+        store.add_score(row["id"], "defects", "v1", "defects", 0.0,
+                        {"judge": "vlm", "detected": [], "missing": []})
     store.commit()
     store.close()
     return project, [int(r["id"]) for r in rows]

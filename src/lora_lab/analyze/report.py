@@ -8,7 +8,7 @@ from dataclasses import replace
 from functools import cache
 from itertools import groupby
 
-from ..config import WorkflowBindings
+from ..config import ProjectConfig, WorkflowBindings
 from ..db import Store
 from ..experiment import comparison_context
 from ..scorers.defects import pairwise_diversity
@@ -60,14 +60,19 @@ def _format_adherence_details(
     return " · ".join(parts)
 
 
-def samples_from_store(store: Store, run_id: int | None = None) -> list[Sample]:
+def samples_from_store(
+    store: Store, run_id: int | None = None, *, project: ProjectConfig | None = None,
+) -> list[Sample]:
     @cache
-    def bindings(run_id: int) -> WorkflowBindings | None:
+    def context(run_id: int) -> tuple[WorkflowBindings | None, set[str]]:
         snapshot = store.run_manifest(run_id)
-        return WorkflowBindings.model_validate(snapshot["grid"]["bindings"]) if snapshot else None
+        if snapshot:
+            return (WorkflowBindings.model_validate(snapshot["grid"]["bindings"]),
+                    {key for key, scenario in snapshot["scenarios"].items() if scenario["attributes"]})
+        return None, {key for key, scenario in project.scenarios.items() if scenario.attributes} if project else set()
 
     samples = []
-    for row in store.scored_images(run_id):
+    for row in store.scored_images(run_id, completed_only=project is not None):
         critical = row["critical"]
         id_meta = _row_meta(row, "identity_meta")
         adh_meta = _row_meta(row, "adherence_meta")
@@ -81,6 +86,18 @@ def samples_from_store(store: Store, run_id: int | None = None) -> list[Sample]:
         raw_leak = id_meta.get("leakage")
         def_meta = _row_meta(row, "defects_meta")
         raw_def = row["defects"] if row["defects"] is not None else crit_meta.get("defect_index")
+        bindings, scenarios_with_questions = context(row["run_id"])
+        vlm_status = "pending"
+        if project is not None and row["scenario"] not in scenarios_with_questions:
+            vlm_status = "no_questions"
+        else:
+            vlm_scores = [meta for axis, meta in (("adherence", adh_meta), ("defects", def_meta))
+                          if row[axis] is not None and meta.get("judge") == "vlm"]
+            if len(vlm_scores) == 2 and all(meta.get("missing") == [] and not meta.get("retryable")
+                                            for meta in vlm_scores):
+                vlm_status = "complete"
+            elif vlm_scores:
+                vlm_status = "partial"
         samples.append(
             Sample(
                 lora_id=str(row["lora_id"]) or f"{row['subject']}:base",
@@ -104,7 +121,8 @@ def samples_from_store(store: Store, run_id: int | None = None) -> list[Sample]:
                 defects=tuple(str(x) for x in (def_meta.get("detected") or ())),
                 profile=str(row["profile"]),
                 condition=str(row["condition"]),
-                render_context=comparison_context(row["prompt_json"], bindings(row["run_id"])),
+                render_context=comparison_context(row["prompt_json"], bindings),
+                run_id=row["run_id"], vlm_status=vlm_status,
                 score_provenance={axis: meta["provenance"] for axis, meta in (
                     ("identity", id_meta), ("adherence", adh_meta), ("defects", def_meta),
                     ("critical", crit_meta), ("quality", _row_meta(row, "quality_meta")),
@@ -130,8 +148,17 @@ def gate_by_calibration(samples: list[Sample], calibration: dict[str, dict]) -> 
             changes["adherence"] = None
         if rejected(sample, "defects"):
             changes.update(defects=(), defect_index=None)
+        if changes and sample.vlm_status == "complete":
+            changes["vlm_status"] = "rejected"
         out.append(replace(sample, **changes) if changes else sample)
     return out
+
+
+def vlm_ready_cohorts(samples: list[Sample], weights: dict[str, float] | None = None) -> set[tuple]:
+    """All candidates in a cohort must have finished VLM checks and comparable prompt scores."""
+    blocked = {cohort(sample) for sample in samples if sample.vlm_status != "complete"}
+    return {group for group, axes in ranking_weights(samples, weights).items()
+            if "adherence" in axes and group not in blocked}
 
 
 def paired_report(
@@ -214,11 +241,17 @@ def build_report(
     bootstrap: int = 2000,
     weights: dict[str, float] | None = None,
     stability_draws: int = 500,
+    project: ProjectConfig | None = None,
 ) -> dict:
     calibration = judge_calibration(store)
-    samples = gate_by_calibration(samples_from_store(store, run_id), calibration)
-    results = analyse_all(samples, weights=weights, bootstrap=bootstrap)
-    common_weights = ranking_weights(samples, weights)
+    samples = gate_by_calibration(samples_from_store(store, run_id, project=project), calibration)
+    blocked_groups = set()
+    if project is not None:
+        ready = vlm_ready_cohorts(samples, weights)
+        blocked_groups = {cohort(sample) for sample in samples} - ready
+    ranked_samples = [sample for sample in samples if cohort(sample) not in blocked_groups]
+    results = analyse_all(ranked_samples, weights=weights, bootstrap=bootstrap)
+    common_weights = ranking_weights(ranked_samples, weights)
     totals = Counter(operating_point(s) for s in samples)
     sums = {key: dict.fromkeys(AXES, 0.0) for key in totals}
     seen = {key: dict.fromkeys(AXES, 0) for key in totals}
@@ -255,6 +288,7 @@ def build_report(
             "adherence_failed": list(sample.adherence_failed),
             "adherence_missing": list(sample.adherence_missing),
             "adherence_details": adh_summary,
+            "vlm_status": sample.vlm_status,
             "quality": sample.quality,
             "critical": sample.critical,
             "leakage": sample.leakage,
@@ -333,6 +367,8 @@ def build_report(
     return {
         "samples": sum(r.n for r in results),
         "total_images": len(samples),
+        "vlm": dict(Counter(sample.vlm_status for sample in samples)),
+        "blocked_groups": sorted(blocked_groups),
         "legacy_images": sum(s.render_context is None for s in samples),
         "legacy_scores": sum(
             any(getattr(s, axis) is not None and axis not in s.score_provenance for axis in AXES)

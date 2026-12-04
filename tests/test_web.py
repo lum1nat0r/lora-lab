@@ -59,26 +59,34 @@ def test_dashboard_and_report_render(root: Path, tmp_path: Path) -> None:
 
     report = client.get("/report")
     assert report.status_code == 200
-    assert "Ranking" in report.text
-    assert "Szenario-Matrix" in report.text
+    assert "Ranking noch nicht verfügbar" in report.text
+    assert "Szenario-Matrix" not in report.text
+    assert "Empfohlene Einstellung" not in report.text
     assert "Side-by-Side Bildvergleich" in report.text
     assert "/images/images/" in report.text
-    assert "4 von 4 Bildern im Ranking" in report.text
+    assert "0 von 4 Bildern im Ranking" in report.text
+    assert "VLM-Bewertung: 0/4 Bilder vollständig" in report.text
     assert "Gesichtstreue: <strong>0/4</strong>" in report.text
     assert "Prompt-Treue: <strong>0/4</strong>" in report.text
     assert "Bildqualität: <strong>4/4</strong>" in report.text
-    assert "Der Report rechnet mit gespeicherten Scores und bewertet keine Bilder selbst." in report.text
+    assert 'data-quality=' in report.text
     assert report.text.index('id="manage-runs"') < report.text.index('action="/report/delete-run"')
     assert 'name="all_runs" value="1"' in report.text
 
     api = client.get("/api/report").json()
-    assert api["samples"] == 4
-    assert len(api["results"]) == 2
-    assert len(api["results"][0]["images"]) == 2
-    assert api["results"][0]["axes"]["quality"] is not None
-    assert api["results"][0]["axis_coverage"] == {"identity": 0, "adherence": 0, "quality": 2}
-    assert api["results"][0]["ranking_axes"] == ["quality"]
+    assert api["samples"] == 0 and api["results"] == []
+    assert api["compare"][0]["by_op"].popitem()[1]["utility"] is None
     assert len(api["compare"]) == 2
+
+    with Store(project.db_path) as store:
+        for row in store.images_for_run():
+            _add_vlm_scores(store, row["id"])
+    api = client.get("/api/report").json()
+    assert api["samples"] == 4 and len(api["results"]) == 2
+    assert api["results"][0]["axis_coverage"] == {"identity": 0, "adherence": 2, "quality": 2}
+    assert api["results"][0]["ranking_axes"] == ["adherence", "quality"]
+    report = client.get("/report").text
+    assert "Szenario-Matrix" in report and "VLM-Bewertung: 4/4 Bilder vollständig" in report
 
     # Delete a single LoRA operating point and verify files + DB records are gone
     res = client.post(
@@ -126,6 +134,57 @@ def test_dashboard_recommends_next_step(root, tmp_path, monkeypatch, stage, targ
         monkeypatch.setattr(app.state.lora.runner, "snapshot", lambda: {"running": True})
     page = TestClient(app).get("/").text
     assert f'class="button primary" href="{target}"' in page
+
+
+def _add_vlm_scores(store, image_id, *, missing_prompt=False, missing_defects=False):
+    for axis, missing in (("adherence", missing_prompt), ("defects", missing_defects)):
+        store.add_score(image_id, axis, "v1", axis, 0.8 if axis == "adherence" else 0.0,
+                        {"judge": "vlm", "missing": ["test_question"] if missing else [],
+                         "retryable": missing})
+
+
+@pytest.mark.parametrize("missing_prompt", [True, False])
+def test_partial_vlm_blocks_entire_cohort_but_not_other_cohorts(root, tmp_path, missing_prompt):
+    project = _seed(root, tmp_path)
+    project.vlm_url, project.vlm_model = "http://example.test/v1", "test"
+    with Store(project.db_path) as store:
+        rows = store.images_for_run()
+        for row in rows:
+            _add_vlm_scores(store, row["id"])
+        partial = rows[-1]["id"]
+        _add_vlm_scores(store, partial, missing_prompt=missing_prompt, missing_defects=not missing_prompt)
+        run = store.upsert_run("independent", "hash", "fast", {})
+        job = Job("subject_b", "other", 1, 1, "landscape", 1)
+        job_id = store.add_job(run, "independent", job, {})
+        store.add_image(job_id, 0, "frame.png", "", "output", rows[0]["path"], None, 1, 1, 1)
+        store.set_status(job_id, "done")
+        _add_vlm_scores(store, store.images_for_run(run)[0]["id"])
+    client = TestClient(create_app(project))
+    blocked = client.get("/api/report", params={"run": "smoke"}).json()
+    assert blocked["results"] == [] and blocked["vlm"] == {"complete": 3, "partial": 1}
+    assert len(blocked["compare"]) == 2
+    assert all(item["utility"] is None for cell in blocked["compare"] for item in cell["by_op"].values())
+    assert "VLM unvollständig" in client.get("/run").text
+    assert "(3/4)" in client.get("/run").text
+    payload = client.get("/api/report").json()
+    assert [row["subject"] for row in payload["results"]] == ["subject_b"]
+    with Store(project.db_path) as store:
+        _add_vlm_scores(store, partial)
+    assert "VLM vollständig" in client.get("/run").text
+    assert len(client.get("/api/report").json()["results"]) == 3
+
+
+def test_unconfigured_vlm_and_missing_scenario_questions(root, tmp_path, monkeypatch):
+    project = _seed(root, tmp_path)
+    project.vlm_url = None
+    monkeypatch.delenv("VLM_JUDGE_URL", raising=False)
+    project.scenarios["landscape"].attributes = []
+    client = TestClient(create_app(project))
+    run = client.get("/run").text
+    assert "VLM nicht konfiguriert" in run
+    assert "2 Bilder ohne Szenario-Prüffragen" in run
+    assert client.get("/api/report").json()["vlm"] == {"pending": 2, "no_questions": 2}
+    assert "Für 2 Bilder fehlen Szenario-Prüffragen" in client.get("/report").text
 
 
 def test_unscored_filtered_report_shows_coverage_and_run_management(root, tmp_path):

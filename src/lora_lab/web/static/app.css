@@ -87,7 +87,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 #run-live > form .hint { margin: 0; }
 .score-runs { display: grid; gap: 8px; }
 .score-run { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; }
-.score-run strong { overflow-wrap: anywhere; }
+.score-run-info { min-width: 0; overflow-wrap: anywhere; }
+.score-run-info .hint { margin-top: 3px; }
 .score-all { border-color: #36507f; margin-bottom: 4px; }
 .score-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .score-actions button { text-align: left; }

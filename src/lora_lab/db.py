@@ -415,18 +415,6 @@ class Store:
             )
         )
 
-    def scoreable_runs(self) -> list[str]:
-        """Run names with at least one completed job with saved images."""
-        rows = self.conn.execute("""
-            SELECT r.name FROM runs r
-            WHERE EXISTS (
-                SELECT 1 FROM jobs j JOIN images i ON i.job_id = j.id
-                WHERE j.run_id = r.id AND j.status = 'done'
-            )
-            ORDER BY r.updated_at DESC, r.id DESC
-        """)
-        return [row["name"] for row in rows]
-
     # -- images ------------------------------------------------------------
     def add_image(
         self,
@@ -536,8 +524,13 @@ class Store:
         )
         return list(self.conn.execute(query, params))
 
-    def scored_images(self, run_id: int | None = None) -> list[sqlite3.Row]:
-        where = "WHERE j.run_id = ?" if run_id is not None else ""
+    def scored_images(
+        self, run_id: int | None = None, *, completed_only: bool = False,
+    ) -> list[sqlite3.Row]:
+        conditions = ["j.status = 'done'"] if completed_only else []
+        if run_id is not None:
+            conditions.append("j.run_id = ?")
+        where = "WHERE " + " AND ".join(conditions) if conditions else ""
         params: tuple[Any, ...] = (run_id,) if run_id is not None else ()
         query = f"""
             SELECT i.id, i.path, j.subject, j.lora_id, j.epoch, j.strength, j.scenario, j.seed,

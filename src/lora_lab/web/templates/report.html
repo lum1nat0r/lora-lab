@@ -48,15 +48,29 @@
 {% if payload.total_images %}
 <section class="card report-coverage" aria-labelledby="report-coverage-title">
   <h2 class="k" id="report-coverage-title">Bewertungsabdeckung</h2>
-  <p><strong>{{ payload.samples }} von {{ payload.total_images }} Bildern im Ranking</strong></p>
-  <ul>
   {% set total = payload.total_images %}
+  {% set vlm_complete = payload.vlm.get('complete', 0) %}
+  <p><strong>VLM-Bewertung: {{ vlm_complete }}/{{ total }} Bilder vollständig</strong></p>
+  {% if payload.blocked_groups %}
+  <p class="hint">{% if not payload.results %}<strong>Ranking noch nicht verfügbar.</strong>{% endif %}
+    {% if vlm_complete == total %}Die vorhandenen Prompt-Scores sind nicht in allen Gruppen vergleichbar. Bewerte die betroffenen Runs mit denselben Einstellungen neu.
+    {% else %}{{ payload.blocked_groups|length }} Vergleichsgruppe(n) warten auf vollständige, vergleichbare VLM-Bewertungen.{% endif %}
+    {% if not vlm and vlm_complete < total %}<a href="/setup#vlm-settings">VLM nicht konfiguriert →</a>{% endif %}</p>
+  {% endif %}
+  {% if payload.vlm.get('no_questions') %}
+  <p class="hint">Für {{ payload.vlm.no_questions }} Bilder fehlen Szenario-Prüffragen. <a href="/setup">Szenarien prüfen →</a> Bei einem eingefrorenen Renderplan brauchst du einen neuen Run mit den ergänzten Fragen.</p>
+  {% endif %}
+  {% if payload.vlm.get('rejected') %}
+  <p class="hint">Bei {{ payload.vlm.rejected }} Bildern wurde der Judge verworfen. <a href="/label">Kalibrierung prüfen →</a></p>
+  {% endif %}
+  <p>{{ payload.samples }} von {{ total }} Bildern im Ranking</p>
+  <ul>
   {% for axis, label in [('identity', 'Gesichtstreue'), ('adherence', 'Prompt-Treue'), ('quality', 'Bildqualität')] %}
     {% set measured = payload.axis_coverage.values() | map(attribute='axes.' ~ axis) | sum %}
     <li>{{ label }}: <strong>{{ measured }}/{{ total }}</strong>{% if measured < total %} <span class="muted">· {{ total - measured }} ohne nutzbaren Score</span>{% endif %}</li>
   {% endfor %}
   </ul>
-  <p class="hint">Der Report rechnet mit gespeicherten Scores und bewertet keine Bilder selbst. Ein Ranking ist auch ohne VLM möglich.</p>
+  <p class="hint">Ohne vollständige Prompt- und Defektprüfung bleiben nur der Bildvergleich und die vorhandenen Einzelwerte sichtbar.</p>
   <details class="help-box">
     <summary>Wie entsteht der Gesamt-Score?</summary>
     <p>Bildqualität misst Auflösung und Schärfe. Ein Vision-Sprachmodell (VLM) prüft Prompt-Merkmale und Bildfehler. Gesichtstreue wird separat anhand von Referenzbildern gemessen.</p>
@@ -254,7 +268,7 @@
       <th>Einstellung</th>
       {% for s in payload.scenario_names %}<th>{{ s }}</th>{% endfor %}
     </tr>
-    {% for op in payload.operating_points %}
+    {% for op in payload.operating_points if op in payload.matrix %}
     <tr>
       <td><strong>{{ op }}</strong></td>
       {% for s in payload.scenario_names %}
@@ -316,7 +330,7 @@
   <h2 id="paired-section">Gepaarter Vergleich <span class="muted" style="text-transform:none;letter-spacing:0">· A gegen B nur auf Szenario/Seed-Zellen, die beide gerendert haben – z. B. neuer Trainingslauf gegen alten</span></h2>
   <form method="get" action="/report#paired-section" class="compare-toolbar paired-form">
     <input type="hidden" name="run" value="{{ selected or '' }}">
-    <datalist id="op-list">{% for op in payload.operating_points %}<option value="{{ op }}">{% endfor %}</datalist>
+    <datalist id="op-list">{% for result in payload.results %}<option value="{{ result.op }}">{% endfor %}</datalist>
     <div class="field-action">
       <label for="pair-a">Einstellung A</label>
       <input id="pair-a" name="a" list="op-list" value="{{ pair_query.a or '' }}" placeholder="lora@ep20@s1">
@@ -406,14 +420,14 @@
            data-strength="{{ '%g'|format(img.strength) }}"
            data-scenario="{{ img.scenario }}"
            data-seed="{{ img.seed }}"
-           data-utility="{{ '%.0f%%'|format(img.utility * 100) if img.utility is not none else 'unbewertet' }}"
+           data-utility="{{ '%.0f%%'|format(img.utility * 100) if img.utility is not none else 'noch nicht verfügbar' }}"
            data-identity="{{ '%.0f%%'|format(img.identity * 100) if img.identity is not none else 'nicht gemessen' }}"
            data-adherence="{{ '%.0f%%'|format(img.adherence * 100) if img.adherence is not none else 'nicht gemessen' }}"
            data-adherence-details="{{ img.adherence_details or '' }}"
            data-leakage="{{ '%.0f%%'|format(img.leakage * 100) if img.leakage is not none else '' }}"
            data-defects="{{ img.defects|join(', ') }}"
            data-quality="{{ '%.0f%%'|format(img.quality * 100) if img.quality is not none else 'nicht gemessen' }}"
-           data-status="{{ 'Ausfall' if img.failed else ('OK' if img.passed else ('Grenzwertig' if img.utility is not none else 'Unbewertet')) }}">
+           data-status="{{ 'Ausfall' if img.failed else ('OK' if img.passed else ('Grenzwertig' if img.utility is not none else 'Ranking ausstehend')) }}">
         <img src="/images/{{ img.path }}" alt="{{ op }}" loading="lazy">
         <div class="meta">
           <strong>{{ img.lora_id }}</strong> · ep{{ img.epoch }} · s{{ '%g'|format(img.strength) }}<br>
@@ -421,7 +435,7 @@
             Score: <strong>{{ '%.0f%%'|format(img.utility * 100) }}</strong>
             {% if img.failed %}<span class="err">· Ausfall</span>{% elif img.passed %}<span class="ok">· OK</span>{% endif %}
           {% else %}
-            <span class="muted">noch nicht bewertet</span>
+            <span class="muted">{{ {'complete': 'Ranking ausstehend', 'pending': 'VLM ausstehend', 'partial': 'VLM nicht vollständig', 'no_questions': 'Szenario-Prüffragen fehlen', 'rejected': 'VLM-Bewertung verworfen'}[img.vlm_status] }}</span>
           {% endif %}
         </div>
       </div>

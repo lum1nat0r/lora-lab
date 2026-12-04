@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -10,12 +11,15 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
+from ..analyze.agreement import calibration
+from ..analyze.report import gate_by_calibration, samples_from_store
 from ..comfy.workflow import WorkflowError, load_workflow
 from ..config import ProjectConfig
 from ..db import Store
 from ..experiment import load_api, manifest
 from ..grid import expand, smoke_jobs
 from .runner import frozen_render, remaining_renders
+from .state import vlm_configured
 
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -70,7 +74,7 @@ def _require_render_selection(project: ProjectConfig) -> None:
 def _queue_view(store: Store, snapshot: dict) -> list[dict]:
     labels = {
         "pending": "Wartet", "rendering": "Rendert", "scoring": "Scoring",
-        "failed": "Fehler", "paused": "Pausiert", "done": "Abgeschlossen",
+        "failed": "Fehler", "paused": "Pausiert", "done": "Rendern fertig",
     }
     active = snapshot["queue_id"] if snapshot["running"] else None
     entries = []
@@ -91,7 +95,15 @@ def run_page(request: Request, render_run: str | None = None) -> HTMLResponse:
         plan = _plan(project, store, render_run)
         render_runs = store.frozen_runs()
         queue = _queue_view(store, snapshot)
-        completed = store.scoreable_runs()
+        samples = gate_by_calibration(samples_from_store(store, project=project), calibration(store))
+        coverage = defaultdict(Counter)
+        for sample in samples:
+            coverage[sample.run_id][sample.vlm_status] += 1
+        queue_errors = {entry["run_name"]: entry["error"] for entry in queue
+                        if (entry["error"] or "").startswith("Scoring unvollständig:")}
+        completed = [dict(name=run["name"], counts=coverage[run["id"]],
+                          total=coverage[run["id"]].total(), error=queue_errors.get(run["name"]))
+                     for run in store.runs() if run["id"] in coverage]
     refs = {
         subject.id: bool(
             subject.ref_dir
@@ -115,10 +127,7 @@ def run_page(request: Request, render_run: str | None = None) -> HTMLResponse:
             "refs": refs,
             "refs_ok": sum(1 for value in refs.values() if value),
             "refs_total": len(refs),
-            "vlm": bool(
-                (project.vlm_url or os.environ.get("VLM_JUDGE_URL"))
-                and (project.vlm_model or os.environ.get("VLM_JUDGE_MODEL"))
-            ),
+            "vlm": vlm_configured(project),
             "identity": Path(
                 os.environ.get("ARCFACE_MODEL", "/opt/face/w600k_r50.onnx")
             ).is_file(),
@@ -218,7 +227,7 @@ async def run_score(request: Request) -> RedirectResponse:
             run_id = run["id"]
         state.runner.start(
             "score", state.runner.score, only_missing=mode == "missing",
-            run_id=run_id, completed_only=True,
+            run_id=run_id, completed_only=True, fail_on_judge_error=True,
         )
     except (ValueError, RuntimeError) as exc:
         return _flash("/run", err=str(exc), render_run=render_run)

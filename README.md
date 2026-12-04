@@ -71,6 +71,11 @@ number of new images (assuming one image per remaining job). Under **Bilder bewe
 without replacing matching scores. **Alle neu bewerten** also recalculates
 existing scores. Both actions are available per run and across all runs. Only
 completed jobs with saved images are scored; nothing is rendered again.
+The Run page shows how many images have complete VLM checks. The web Report
+keeps the image comparison and individual scores visible immediately, but only
+ranks a comparison group when all its images have complete, usable prompt and
+defect checks and the prompt scores are comparable. A queue item marked
+**Rendern fertig** can still need scoring.
 
 Choose candidates on **LoRAs** and scenarios under **Setup → Grid**. On
 **Run**, use **Name des Laufs** to name the current plan before rendering or
